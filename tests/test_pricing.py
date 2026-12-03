@@ -249,3 +249,57 @@ def test_gemini_priority_has_its_own_published_rates():
     assert long.input == pytest.approx(0.3 * 7.2)  # the long-context priority tier
     # Anthropic's priority tier is a capacity commitment with no list price.
     assert book.cost(usage, "claude-sonnet-4-6", mode="priority").notes
+
+
+def _at(text):
+    from datetime import datetime
+
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def test_deepseek_off_peak_hours_are_half_price():
+    from rebill import Usage
+
+    book = PriceBook.default()
+    u = Usage(input=1_000_000, output=1_000_000, cache_read=1_000_000)
+    peak = book.cost(u, "deepseek-flash", _at("2026-12-04T02:00:00Z"))  # Friday
+    off = book.cost(u, "deepseek-flash", _at("2026-12-04T12:00:00Z"))
+    weekend = book.cost(u, "deepseek-flash", _at("2026-12-05T02:00:00Z"))  # Saturday
+    holiday = book.cost(u, "deepseek-flash", _at("2026-10-02T02:00:00Z"))  # National Day
+    assert peak.total == pytest.approx(0.006 + 0.3 + 1.2)
+    assert off.total == pytest.approx(peak.total / 2)
+    assert weekend.total == pytest.approx(off.total)
+    assert holiday.total == pytest.approx(off.total)
+    assert off.notes == ()
+
+
+def test_deepseek_peak_window_edges_are_half_open():
+    from rebill import Usage
+
+    book = PriceBook.default()
+    u = Usage(input=1_000_000)
+    assert book.cost(u, "deepseek-v4-pro", _at("2026-12-04T00:59:59Z")).total == pytest.approx(0.66)
+    assert book.cost(u, "deepseek-v4-pro", _at("2026-12-04T01:00:00Z")).total == pytest.approx(1.32)
+    assert book.cost(u, "deepseek-v4-pro", _at("2026-12-04T04:00:00Z")).total == pytest.approx(0.66)
+    assert book.cost(u, "deepseek-v4-pro", _at("2026-12-04T06:00:00Z")).total == pytest.approx(1.32)
+    assert book.cost(u, "deepseek-v4-pro", _at("2026-12-04T10:00:00Z")).total == pytest.approx(0.66)
+
+
+def test_deepseek_without_time_is_priced_at_peak_with_a_note():
+    from rebill import Usage
+
+    cost = PriceBook.default().cost(Usage(input=1_000_000), "deepseek-flash")
+    assert cost.total == pytest.approx(0.3)
+    assert cost.notes == ("no request time; deepseek-flash priced at peak",)
+
+
+def test_deepseek_legacy_and_prefixed_ids_map_to_flash():
+    book = PriceBook.default()
+    flash = book.lookup("deepseek-flash")
+    assert flash is not None
+    for alias in ("deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek/deepseek-flash"):
+        assert book.lookup(alias) is flash
+    # Routed through another provider, so billed at that provider's rates.
+    assert book.lookup("mistral/deepseek-v4-1-flash-1017") is None
+    assert book.lookup("zai/glm-5.3") is book.lookup("glm-5.3")
+    assert book.lookup("mistral/zai-glm-5-3") is None

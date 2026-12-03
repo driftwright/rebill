@@ -36,6 +36,8 @@ def detect(path) -> str | None:
             continue
         if "rebill_log" in rec:
             return "sdk"
+        if rec.get("type") == "session" and isinstance(rec.get("version"), int):
+            return "dsh"
         if rec.get("type") in ("session_meta", "turn_context", "event_msg", "response_item"):
             return "codex"
         if (
@@ -51,7 +53,7 @@ def detect(path) -> str | None:
     return None
 
 
-AGENTS = ("claude-code", "codex", "opencode", "gemini-cli", "copilot-cli", "sdk")
+AGENTS = ("claude-code", "codex", "opencode", "gemini-cli", "copilot-cli", "dsh", "sdk")
 
 
 def _is_opencode(path) -> bool:
@@ -67,7 +69,15 @@ def load_any(paths=None, agents: tuple[str, ...] = AGENTS) -> Loaded:
     """Load every supported transcript under ``paths`` (default: each agent's local store)."""
     from pathlib import Path
 
-    from rebill.importers import claude_code, codex, copilot_cli, gemini_cli, opencode, sdk_log
+    from rebill.importers import (
+        claude_code,
+        codex,
+        copilot_cli,
+        dsh,
+        gemini_cli,
+        opencode,
+        sdk_log,
+    )
     from rebill.importers._common import iter_jsonl_files
 
     readers = {
@@ -76,6 +86,7 @@ def load_any(paths=None, agents: tuple[str, ...] = AGENTS) -> Loaded:
         "opencode": opencode,
         "gemini-cli": gemini_cli,
         "copilot-cli": copilot_cli,
+        "dsh": dsh,
         "sdk": sdk_log,
     }
     result = Loaded()
@@ -88,9 +99,24 @@ def load_any(paths=None, agents: tuple[str, ...] = AGENTS) -> Loaded:
     if "opencode" in buckets:
         buckets["opencode"] = [p for p in paths if _is_opencode(p)]
     for path in iter_jsonl_files(p for p in paths if not _is_opencode(p)):
+        if dsh.generation(path) is not None and dsh.is_compressed(path):
+            if "dsh" in buckets:
+                buckets["dsh"].append(path)
+            continue
         kind = detect(path)
         if kind in buckets:
             buckets[kind].append(path)
+    if "dsh" in buckets:
+        # Compressed dsh logs are ``session.vN.jsonl.zstd``, which the JSONL glob misses,
+        # and a session directory can hold older format generations next to the current one.
+        for path in dsh.session_files(p for p in paths if Path(p).expanduser().is_dir()):
+            # A compressed log with no decoder available is still passed on, so the
+            # dsh reader can say why it was skipped.
+            if path not in buckets["dsh"] and (
+                dsh.is_session_log(path) or (dsh.is_compressed(path) and not dsh.can_decode_zstd())
+            ):
+                buckets["dsh"].append(path)
+        buckets["dsh"] = dsh.current_generations(buckets["dsh"])
     if "gemini-cli" in buckets:
         # Older Gemini CLI versions wrote one JSON file per session.
         buckets["gemini-cli"].extend(

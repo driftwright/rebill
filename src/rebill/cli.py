@@ -170,7 +170,8 @@ def _footer(total: Line, loaded: Loaded, book: PriceBook) -> list[str]:
         models = ", ".join(sorted(total.unpriced_models))
         notes.append(
             f"* {total.unpriced_turns} request(s) on models with no price, not included: {models}."
-            " Add them with --prices FILE."
+            " Add them with --prices FILE, or infer rates from recorded costs"
+            " with `rebill check --infer-prices FILE`."
         )
     if total.compared_turns:
         theirs, ours = total.compared_recorded, total.cost_of_recorded

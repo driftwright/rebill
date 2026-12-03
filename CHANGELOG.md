@@ -6,6 +6,19 @@ here.
 
 ## 0.1.2 (unreleased)
 
+- DeepSeek Harness (`dsh`) session logs are read from `~/.dsh/sessions` (or
+  `$DSH_HOME`), plain or Zstandard-compressed, including older log formats and
+  forks.
+- DeepSeek prices (`deepseek-flash`, `deepseek-v4-pro`) from DeepSeek's pricing
+  page, with peak and off-peak chosen by request time, and Z.ai's `glm-5.3`.
+  `scripts/check_prices.py` now checks the DeepSeek and Z.ai pages too.
+- SDK logs with DeepSeek's `prompt_cache_hit_tokens` count those tokens as cache
+  reads, even when `prompt_tokens_details.cached_tokens` is missing.
+- Claude Code: when repeated lines of one response give a flat cache-write count
+  on one line and a 5-minute/1-hour breakdown on another, the writes are no
+  longer counted twice.
+- The note about unpriced models mentions `rebill check --infer-prices`.
+
 ## 0.1.1 (2026-12-03)
 
 - `--until YYYY-MM-DD` on `bill`, `whatif`, `compare`, `report` and `check`,

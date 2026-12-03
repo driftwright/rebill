@@ -37,7 +37,7 @@ def _turns(model, rates, n=12, noise=0.0):
 
 
 def test_unpriced_model_gets_inferred_rates_and_a_price_table():
-    s = Session("s", "opencode", turns=_turns("glm-5.3", (0.6, 2.2, 0.11, 0)))
+    s = Session("s", "opencode", turns=_turns("unlisted-model-x", (0.6, 2.2, 0.11, 0)))
     (mc,) = check([s], PriceBook.default())
     assert mc.computed is None
     assert mc.inferred["input"] == pytest.approx(0.6)
@@ -47,7 +47,7 @@ def test_unpriced_model_gets_inferred_rates_and_a_price_table():
     doc = price_table([mc], as_of="2026-12-03")
     book = PriceBook.default().merged(PriceBook.from_dict(doc))
     turn = s.turns[0]
-    assert book.cost(turn.usage, "glm-5.3").total == pytest.approx(turn.recorded_cost)
+    assert book.cost(turn.usage, "unlisted-model-x").total == pytest.approx(turn.recorded_cost)
 
 
 def test_priced_model_reports_gap_and_worst_requests():

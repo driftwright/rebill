@@ -123,7 +123,13 @@ def provider_of(usage: Mapping[str, Any]) -> str | None:
         return "google"
     if keys & {"total_input_tokens", "total_output_tokens"}:  # Gemini Interactions API
         return "google"
-    if keys & {"prompt_tokens", "input_tokens_details", "completion_tokens"}:
+    if keys & {
+        "prompt_tokens",
+        "input_tokens_details",
+        "completion_tokens",
+        "prompt_cache_hit_tokens",
+        "prompt_cache_miss_tokens",
+    }:
         return "openai"
     if {"input_tokens", "output_tokens"} <= keys:
         return "anthropic"

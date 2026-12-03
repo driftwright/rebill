@@ -22,6 +22,7 @@ With no paths, `rebill` reads each supported tool's default location:
 | OpenCode | `~/.local/share/opencode/opencode.db`, or the older `storage/message/` files | `$XDG_DATA_HOME` |
 | Gemini CLI | `~/.gemini/tmp/<project>/chats/session-*.jsonl` (older versions: `session-*.json`) | `$GEMINI_CLI_HOME` |
 | GitHub Copilot CLI | `~/.copilot/session-state/<id>/events.jsonl` | `$COPILOT_HOME` |
+| DeepSeek Harness (`dsh`) | `~/.dsh/sessions/<project>/<session>/session[.vN].jsonl[.zstd]` | `$DSH_HOME` |
 | Your own SDK calls | `~/.rebill/requests/<date>.jsonl`, written by `rebill.record` | `$REBILL_LOG` (a file, read in addition) |
 
 You can also pass files or directories: `rebill bill path/to/logs`. The format is
@@ -49,10 +50,69 @@ rebill bill --by model      # which models the money went to
 The default grouping, `--by session`, prints one row per session, which is long
 when you run hundreds of them; `--top 10` keeps the most expensive rows.
 
-**If the cost column shows `$0.00*`**, the models you used aren't in the bundled
-price table (it covers Anthropic, OpenAI and Google models). When the tool
-recorded its own cost, as OpenCode does, `rebill check` works out the rates from
-it and writes them to a price file:
+## Claude Code and DeepSeek Harness
+
+This is the setup for a hackathon split between Claude Code and DeepSeek
+Harness (`dsh`). With no paths, `rebill` reads both: Claude Code from
+`~/.claude/projects` and dsh from `~/.dsh/sessions`. To see only one of them,
+pass its directory or `--agent claude-code` / `--agent dsh`.
+
+```bash
+rebill bill --by model                     # both tools, cost per model
+rebill bill ~/.dsh/sessions --by session --top 10   # dsh only, priciest sessions
+rebill bill --agent claude-code --by day   # Claude Code only, per day
+```
+
+**Claude on a subscription.** Claude Code on a Pro or Max plan is not billed
+per token. The Claude numbers rebill shows are the **API-equivalent cost**: what
+the same tokens would cost at Anthropic's API list prices. That still shows
+which sessions are heavy and what a model or cache change would do, but it is
+not what you are charged.
+
+**dsh logs.** dsh writes each session to its own directory as JSONL, compressed
+with Zstandard by default (`session.v4.jsonl.zstd`). rebill reads both the
+compressed and the plain form, uses the newest log format in each session
+directory, counts a retried attempt that reported usage as its own request (as
+dsh's own token meter does), and skips the history a forked session copied from
+its parent, which was already billed there. dsh can be switched to a SQLite
+session store; rebill doesn't read that. If a compressed log can't be decoded,
+it says so and suggests installing the `zstandard` package.
+
+Check what dsh has written:
+
+```bash
+ls ~/.dsh/sessions/*/*/
+```
+
+**DeepSeek prices, peak and off-peak.** The bundled table has DeepSeek's
+official prices for `deepseek-flash` (also under its legacy name
+`deepseek-v4-flash`) and `deepseek-v4-pro`, and Z.ai's price for `glm-5.3`.
+DeepSeek charges half price outside peak hours. Peak hours are 01:00-04:00 and
+06:00-10:00 UTC, Monday to Friday, except Chinese public holidays (through
+2027). rebill picks peak or off-peak from each request's timestamp. A request
+with no timestamp is priced at peak, with a note.
+
+Models routed through another provider, such as `mistral/deepseek-v4-1-flash-1017`
+or `mistral/zai-glm-5-3` in OpenCode, are billed by that provider at different
+rates, so they are left unpriced rather than guessed.
+
+**Your own code calling the DeepSeek API.** If your harness calls
+`api.deepseek.com` through the OpenAI SDK, wrap the client and every call is
+logged (usage only, no prompts or outputs):
+
+```python
+from openai import OpenAI
+from rebill.record import recording
+client = recording(OpenAI(base_url="https://api.deepseek.com"), session="hackathon")
+```
+
+Then `rebill bill` includes `~/.rebill/requests/<date>.jsonl`. DeepSeek reports
+cache hits as `prompt_cache_hit_tokens`; rebill counts them as cache reads.
+
+**If the cost column shows `$0.00*`**, some models aren't in the bundled
+price table (it covers Anthropic, OpenAI, Google, DeepSeek and GLM-5.3). When the
+tool recorded its own cost, as OpenCode does, `rebill check` works out the rates
+from it and writes them to a price file:
 
 ```bash
 rebill check --infer-prices ~/rebill-prices.json
@@ -64,10 +124,10 @@ Pass `--prices ~/rebill-prices.json` to every other command the same way.
 Other first looks:
 
 ```bash
-rebill bill --by session --top 10 --prices ~/rebill-prices.json   # most expensive sessions
-rebill timeline <session-id-prefix> --prices ~/rebill-prices.json # cache hits and rebuilds, request by request
-rebill whatif --model claude-sonnet-4-6 --prices ~/rebill-prices.json
-rebill compare --sweep compact-at=60k,100k,150k --prices ~/rebill-prices.json
+rebill bill --by session --top 10    # most expensive sessions
+rebill timeline <session-id-prefix>  # cache hits and rebuilds, request by request
+rebill whatif --model claude-sonnet-4-6
+rebill compare --sweep compact-at=60k,100k,150k
 ```
 
 `timeline` needs a session id or a unique prefix; `rebill bill --by session
@@ -76,7 +136,7 @@ rebill compare --sweep compact-at=60k,100k,150k --prices ~/rebill-prices.json
 ## 4. End-of-day habit: one HTML report
 
 ```bash
-rebill report --since 2026-12-04 --until 2026-12-04 --format html -o ~/rebill/2026-12-04.html --prices ~/rebill-prices.json
+rebill report --since 2026-12-04 --until 2026-12-04 --format html -o ~/rebill/2026-12-04.html
 ```
 
 `--since` and `--until` take a day in **UTC**, both inclusive; `--since` alone
@@ -97,8 +157,7 @@ Two days from the same store, with the per-side date windows:
 ```bash
 rebill gate ~/.local/share/opencode/opencode.db ~/.local/share/opencode/opencode.db \
   --before-since 2026-12-04 --before-until 2026-12-04 \
-  --after-since 2026-12-05 --after-until 2026-12-05 \
-  --prices ~/rebill-prices.json
+  --after-since 2026-12-05 --after-until 2026-12-05
 ```
 
 **Branches or setups.** If the two runs left their transcripts in separate
@@ -119,7 +178,7 @@ copy:
 mkdir -p ~/rebill/before && cp ~/.local/share/opencode/opencode.db* ~/rebill/before/
 # ... work on the branch ...
 rebill gate ~/rebill/before ~/.local/share/opencode/opencode.db \
-  --after-since 2026-12-04 --prices ~/rebill-prices.json
+  --after-since 2026-12-04
 ```
 
 Without `--after-since`, the after side still holds every earlier session too,

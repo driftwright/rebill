@@ -1,3 +1,5 @@
+import json
+
 from rebill import Usage
 from rebill.importers import claude_code
 
@@ -115,3 +117,66 @@ def test_fast_us_request_is_billed_at_fast_rates_times_1_1(tmp_path):
     path.write_text(_assistant("msg_f", usage) + "\n")
     _, total = bill(claude_code.load([path]).sessions, PriceBook.default(), group="total")
     assert round(total.cost.total, 6) == 44.0  # Opus 5.5 fast output is $40/MTok, x1.1
+
+
+def _line(uuid, usage, output_block="text"):
+    return json.dumps(
+        {
+            "sessionId": "s-dup",
+            "cwd": "/home/dev/app",
+            "type": "assistant",
+            "uuid": uuid,
+            "timestamp": "2026-12-01T10:00:00Z",
+            "requestId": "req_msg_a",
+            "message": {
+                "id": "msg_a",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [{"type": output_block, output_block: "..."}],
+                "usage": usage,
+            },
+        }
+    )
+
+
+def test_flat_then_broken_down_cache_write_is_not_counted_twice(tmp_path):
+
+    path = tmp_path / "s-dup.jsonl"
+    path.write_text(
+        "\n".join(
+            [
+                _line(
+                    "u1",
+                    {"input_tokens": 10, "cache_creation_input_tokens": 20000, "output_tokens": 5},
+                    "thinking",
+                ),
+                _line(
+                    "u2",
+                    {
+                        "input_tokens": 10,
+                        "cache_creation_input_tokens": 20000,
+                        "output_tokens": 400,
+                        "cache_creation": {
+                            "ephemeral_5m_input_tokens": 0,
+                            "ephemeral_1h_input_tokens": 20000,
+                        },
+                    },
+                ),
+            ]
+        )
+        + "\n"
+    )
+    (session,) = claude_code.load([path]).sessions
+    (turn,) = session.turns
+    assert turn.usage.cache_writes == {"1h": 20000}
+    assert turn.usage.output == 400
+
+
+def test_cache_write_split_follows_the_larger_snapshot():
+    from rebill.importers.claude_code import _merge
+
+    flat = Usage(cache_writes={"5m": 5000})
+    split = Usage(cache_writes={"5m": 2000, "1h": 8000})
+    assert _merge(flat, split).cache_writes == {"5m": 2000, "1h": 8000}
+    assert _merge(split, flat).cache_writes == {"5m": 2000, "1h": 8000}

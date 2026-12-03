@@ -1,0 +1,8 @@
+{"type": "session", "version": 4, "id": "retry-test", "createdAt": 1796000000000, "cwd": "/w", "isSeeded": false, "delegationDepth": 0}
+{"type": "request/header", "seq": 1, "time": 1796000001000, "data": {"header": {"config": {"provider": "deepseek-official", "model": "deepseek-v4-flash"}}}}
+{"type": "assistant/attempt", "seq": 2, "time": 1796000002000, "data": {"turn": 1, "step": 1, "stream": [{"type": "chunk", "time": 0, "chunk": {"type": "usage", "usage": {"inputTokens": 100, "outputTokens": 0}}}]}}
+{"type": "llm/retry", "seq": 3, "time": 1796000003000, "data": {"retryId": "r1", "turn": 1, "step": 1, "retry": 1}}
+{"type": "llm/retry-started", "seq": 4, "time": 1796000004000, "data": {"retryId": "r1", "turn": 1, "step": 1, "retry": 1}}
+{"type": "assistant/message", "seq": 5, "time": 1796000005000, "data": {"turn": 1, "step": 1, "message": {"role": "assistant", "content": [], "source": {"kind": "model", "provider": "deepseek-official", "model": "deepseek-v4-flash"}}, "stream": [{"type": "chunk", "time": 0, "chunk": {"type": "usage", "usage": {"inputTokens": 100, "outputTokens": 20, "cacheReadTokens": 50}}}]}}
+{"type": "assistant/message", "seq": 6, "time": 1796000006000, "data": {"turn": 1, "step": 1, "message": {"role": "assistant", "content": [], "source": {"kind": "model", "provider": "deepseek-official", "model": "deepseek-v4-flash"}}, "usage": {"inputTokens": 100, "outputTokens": 20, "cacheReadTokens": 50}}}
+{"type": "compaction/summary", "seq": 7, "time": 1796000007000, "data": {"compactionId": "c1", "summary": [], "provider": "deepseek-official", "model": "deepseek-v4-flash", "usage": {"inputTokens": 5000, "outputTokens": 300}}}

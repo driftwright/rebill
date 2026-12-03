@@ -13,6 +13,11 @@ applies (Anthropic and OpenAI batch and flex are half price on every bucket;
 Gemini lists batch and flex per model). Where inference ran
 (``geo``) can add a per-provider multiplier on top, such as Anthropic's 1.1x for
 US-only inference.
+
+A model can also have a ``schedule``: peak hours on weekdays, in UTC, with
+listed public holidays. The standard tiers hold the peak prices and an
+``off-peak`` mode holds the lower ones; each request is priced by its timestamp
+(DeepSeek bills this way).
 """
 
 from __future__ import annotations
@@ -21,7 +26,7 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time, timezone
 from importlib import resources
 from pathlib import Path
 from types import MappingProxyType
@@ -77,11 +82,43 @@ class Period:
 
 
 @dataclass(frozen=True)
+class PeakSchedule:
+    """When a provider charges its peak rate, in UTC.
+
+    DeepSeek bills half price outside peak hours. Peak hours are windows on
+    Monday to Friday; other hours, weekends and listed public holidays are
+    off-peak.
+    """
+
+    weekdays: frozenset[int]
+    windows: tuple[tuple[time, time], ...]
+    holidays: frozenset[date]
+    holidays_until: date | None
+    off_peak_mode: str
+
+    def is_peak(self, when: datetime) -> bool:
+        utc = (
+            when.replace(tzinfo=timezone.utc)
+            if when.tzinfo is None
+            else when.astimezone(timezone.utc)
+        )
+        if utc.weekday() not in self.weekdays or utc.date() in self.holidays:
+            return False
+        clock = utc.time()
+        return any(start <= clock < end for start, end in self.windows)
+
+    def holidays_unknown(self, when: datetime) -> bool:
+        """True when ``when`` is after the listed holidays, so a holiday could be missed."""
+        return self.holidays_until is not None and when.date() > self.holidays_until
+
+
+@dataclass(frozen=True)
 class ModelPrice:
     key: str
     provider: str | None
     periods: tuple[Period, ...]
     source: str | None = None
+    schedule: PeakSchedule | None = None
 
     def period_at(self, when: datetime | date | None) -> Period:
         """The period in force at ``when``; the latest one when ``when`` is unknown."""
@@ -131,7 +168,9 @@ class Cost:
         )
 
 
-_PREFIX = re.compile(r"^(?:(?:us|eu|apac|global)\.)?(?:anthropic|openai|google|models)[./]")
+_PREFIX = re.compile(
+    r"^(?:(?:us|eu|apac|global)\.)?(?:anthropic|openai|google|deepseek|zai|models)[./]"
+)
 _DATE_SUFFIX = re.compile(r"(?:-\d{8}|-\d{4}-\d{2}-\d{2}|@\d{8})$")
 _VERSION_SUFFIX = re.compile(r"-v\d+(?::\d+)?$")
 _BRACKET_SUFFIX = re.compile(r"\[[^\]]*\]$")
@@ -180,7 +219,28 @@ def _model(key: str, raw: Mapping[str, Any]) -> ModelPrice:
         periods.append(Period(start, _tiers(key, p["tiers"]), modes))
     if not periods:
         raise ValueError(f"{key}: no price periods")
-    return ModelPrice(key, raw.get("provider"), tuple(periods), raw.get("source"))
+    schedule = _schedule(key, raw["schedule"]) if raw.get("schedule") else None
+    return ModelPrice(key, raw.get("provider"), tuple(periods), raw.get("source"), schedule)
+
+
+_DAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+
+
+def _schedule(key: str, raw: Mapping[str, Any]) -> PeakSchedule:
+    if str(raw.get("timezone", "UTC")).upper() != "UTC":
+        raise ValueError(f"{key}: schedules are in UTC")
+    days = raw.get("peak_weekdays", ["mon", "tue", "wed", "thu", "fri"])
+    return PeakSchedule(
+        weekdays=frozenset(_DAYS[str(d)[:3].lower()] for d in days),
+        windows=tuple(
+            (time.fromisoformat(a), time.fromisoformat(b)) for a, b in raw.get("peak_hours", [])
+        ),
+        holidays=frozenset(date.fromisoformat(d) for d in raw.get("holidays", [])),
+        holidays_until=date.fromisoformat(raw["holidays_until"])
+        if raw.get("holidays_until")
+        else None,
+        off_peak_mode=str(raw.get("off_peak_mode", "off-peak")),
+    )
 
 
 Scales = Mapping[str, Mapping[str, float]]
@@ -283,8 +343,19 @@ class PriceBook:
         provider = price.provider or ""
         factor = 1.0
         notes: list[str] = []
-        listed = mode if mode == STANDARD or mode in period.modes else STANDARD
-        if listed != mode:
+        listed = mode if mode == STANDARD or mode in period.modes else None
+        schedule = price.schedule
+        if mode == STANDARD and schedule is not None and schedule.off_peak_mode in period.modes:
+            if not isinstance(when, datetime):
+                notes.append(f"no request time; {price.key} priced at peak")
+            elif not schedule.is_peak(when):
+                listed = schedule.off_peak_mode
+            elif schedule.holidays_unknown(when):
+                notes.append(
+                    f"{price.key}: public-holiday list ends {schedule.holidays_until};"
+                    " priced at peak"
+                )
+        if listed is None:
             scale = self._mode_scales.get(provider, {}).get(mode)
             if scale is None:
                 notes.append(f"no {mode} price for {price.key}; priced at standard")
@@ -297,7 +368,7 @@ class PriceBook:
             else:
                 factor *= scale
         prompt = usage.prompt // max(requests, 1)
-        cost = price_usage(usage, period.tier_for(prompt, listed).rates)
+        cost = price_usage(usage, period.tier_for(prompt, listed or STANDARD).rates)
         return cost.scaled(factor, *notes) if factor != 1.0 or notes else cost
 
     def price(self, turn: Turn) -> Cost | None:

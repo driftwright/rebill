@@ -75,13 +75,29 @@ def _tool_result_sizes(message: Any) -> list[int]:
     ]
 
 
+def _writes(a: Usage, b: Usage) -> dict[str, int]:
+    """Cache writes of repeated snapshots of one request, split by lifetime.
+
+    A streamed line can carry only the flat ``cache_creation_input_tokens``,
+    which is read as a 5-minute write, while the next line of the same message
+    breaks the same tokens down (often all 1-hour). Taking the max per lifetime
+    would count them twice, so the split comes from one snapshot: the one with
+    the larger total, or on a tie the one that puts more in a longer lifetime.
+    """
+
+    def rank(u: Usage) -> tuple[int, int]:
+        longer = sum(v for ttl, v in u.cache_writes.items() if ttl != "5m")
+        return (u.cache_write, longer)
+
+    return dict(max((a, b), key=rank).cache_writes)
+
+
 def _merge(a: Usage, b: Usage) -> Usage:
-    ttls = set(a.cache_writes) | set(b.cache_writes)
     return Usage(
         input=max(a.input, b.input),
         output=max(a.output, b.output),
         cache_read=max(a.cache_read, b.cache_read),
-        cache_writes={t: max(a.cache_writes.get(t, 0), b.cache_writes.get(t, 0)) for t in ttls},
+        cache_writes=_writes(a, b),
         reasoning=max(a.reasoning, b.reasoning),
     )
 

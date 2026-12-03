@@ -313,3 +313,47 @@ def test_gemini_interaction_stream_is_recorded_from_its_completed_event(tmp_path
     (line,) = map(json.loads, log.read_text().splitlines())
     assert (line["id"], line["service_tier"]) == ("int-1", "priority")
     assert line["usage"]["total_tokens"] == 101_200  # the completed interaction, not a step
+
+
+def test_deepseek_cache_hit_field_counts_as_cache_read(tmp_path):
+    lines = [
+        # DeepSeek repeats the cache hit count in prompt_tokens_details.cached_tokens...
+        {
+            "rebill_log": 1,
+            "ts": "2026-12-03T12:00:00Z",
+            "provider": "openai",
+            "model": "deepseek-flash",
+            "id": "r1",
+            "session": "h1",
+            "usage": {
+                "prompt_tokens": 10000,
+                "completion_tokens": 1000,
+                "prompt_tokens_details": {"cached_tokens": 8000},
+                "prompt_cache_hit_tokens": 8000,
+                "prompt_cache_miss_tokens": 2000,
+            },
+        },
+        # ...but a log that kept only DeepSeek's own fields still has the split.
+        {
+            "rebill_log": 1,
+            "ts": "2026-12-03T12:01:00Z",
+            "model": "deepseek-flash",
+            "id": "r2",
+            "session": "h1",
+            "usage": {
+                "prompt_tokens": 10000,
+                "completion_tokens": 1000,
+                "prompt_cache_hit_tokens": 8000,
+                "prompt_cache_miss_tokens": 2000,
+            },
+        },
+    ]
+    path = tmp_path / "ds.jsonl"
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    (session,) = sdk_log.load([path]).sessions
+    assert [t.usage for t in session.turns] == [Usage(input=2000, cache_read=8000, output=1000)] * 2
+    assert detect(path) == "sdk"
+
+
+def test_deepseek_usage_shape_is_recognised_as_openai_style():
+    assert provider_of({"prompt_cache_hit_tokens": 8, "prompt_cache_miss_tokens": 2}) == "openai"

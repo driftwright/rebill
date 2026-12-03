@@ -14,9 +14,9 @@ table.
 
 Status: early development. Billing, model swaps, cache-lifetime replays,
 tool-output caps, compaction replays and side-by-side comparisons work today for
-Claude Code, Codex CLI, OpenCode and Gemini CLI, with session totals from GitHub
-Copilot CLI, and for your own Anthropic, OpenAI and Google SDK calls once you log
-them. See [ROADMAP.md](ROADMAP.md).
+Claude Code, Codex CLI, OpenCode, Gemini CLI and DeepSeek Harness (`dsh`), with
+session totals from GitHub Copilot CLI, and for your own Anthropic, OpenAI and
+Google SDK calls once you log them. See [ROADMAP.md](ROADMAP.md).
 
 Example output in this README uses illustrative numbers. For real output of
 `rebill report` and `rebill gate` on sample transcripts, see
@@ -51,7 +51,8 @@ With no paths, `rebill` reads `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`),
 `~/.codex/sessions` (or `$CODEX_HOME`) and OpenCode's
 `~/.local/share/opencode/opencode.db` (or under `$XDG_DATA_HOME`) and Gemini CLI's
 `~/.gemini/tmp/*/chats` (or under `$GEMINI_CLI_HOME`), and Copilot CLI's
-`~/.copilot/session-state` (or `$COPILOT_HOME`). Pass files or directories to
+`~/.copilot/session-state` (or `$COPILOT_HOME`), and DeepSeek Harness's
+`~/.dsh/sessions` (or `$DSH_HOME`). Pass files or directories to
 read something else; the format is detected per file. Group with `--by
 session|model|day|agent|mode|total`, filter with `--since YYYY-MM-DD` and
 `--until YYYY-MM-DD` (inclusive, UTC days), and add
@@ -345,6 +346,22 @@ the increase passes `--max-increase` (in percent, default 10) and 0 otherwise.
   Anthropic's US-only inference is
   1.1x on top of everything. A mode with no listed price for that model is priced
   at standard with a note, not guessed.
+- **Peak and off-peak.** DeepSeek bills half price outside peak hours (01:00-04:00
+  and 06:00-10:00 UTC, Monday to Friday, except Chinese public holidays). Its
+  entries in the price table list the peak prices as standard and the off-peak
+  prices as an `off-peak` mode, with a `schedule` that picks between them from
+  the request's UTC time. The holiday list covers 2026 and 2027; after that, a
+  request in a peak window is priced at peak with a note. A request with no
+  timestamp is priced at peak, with a note.
+- **DeepSeek Harness.** dsh stores one log per session under
+  `~/.dsh/sessions/<project>/<session>/`, compressed with Zstandard by default.
+  Requests come from `assistant/message` usage (or the last usage chunk in its
+  embedded stream), from `assistant/attempt` for failed or retried attempts, and
+  from `compaction/summary`. A repeat of the same step replaces the earlier
+  sample unless `llm/retry-started` came between them, in which case the retry
+  adds a request, the same way dsh's token meter counts. History a fork copied
+  from its parent is skipped. Only the newest log format generation in a session
+  directory is read.
 - **No silent zeros.** A request on a model with no price is counted and flagged,
   never billed as $0. Add prices with `--prices my-prices.json`; the file uses the
   same format as [the bundled table](src/rebill/data/prices.json) and wins over it.

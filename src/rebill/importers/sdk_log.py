@@ -57,7 +57,11 @@ def openai_usage(raw: Mapping[str, Any]) -> Usage:
     prompt = as_int(raw.get("input_tokens", raw.get("prompt_tokens")))
     inp = _details(raw, "input_tokens_details", "prompt_tokens_details")
     out = _details(raw, "output_tokens_details", "completion_tokens_details")
-    cached = min(as_int(inp.get("cached_tokens")), prompt)
+    cached = as_int(inp.get("cached_tokens"))
+    if not cached and "prompt_cache_hit_tokens" in raw:
+        # DeepSeek's own field; its prompt_tokens_details.cached_tokens repeats it.
+        cached = as_int(raw.get("prompt_cache_hit_tokens"))
+    cached = min(cached, prompt)
     writes_total = min(as_int(inp.get("cache_write_tokens")), prompt - cached)
     by_ttl = _details(inp, "cache_write_tokens_details")
     writes = {

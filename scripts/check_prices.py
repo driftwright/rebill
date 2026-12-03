@@ -42,6 +42,8 @@ PAGES = {
     "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing.md",
     "openai": "https://developers.openai.com/api/docs/pricing.md",
     "google": "https://ai.google.dev/gemini-api/docs/pricing.md.txt",
+    "deepseek": "https://api-docs.deepseek.com/quick_start/pricing.md",
+    "zai": "https://docs.z.ai/guides/overview/pricing.md",
 }
 OPENAI_LONG = 272_000
 PRICE = re.compile(r"\$\s*(\d[\d,]*(?:\.\d+)?)")
@@ -292,7 +294,87 @@ def parse_google(text: str, source: str = PAGES["google"]) -> Published:
     return out
 
 
-PARSERS = {"anthropic": parse_anthropic, "openai": parse_openai, "google": parse_google}
+def _cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def parse_deepseek(text: str, source: str = PAGES["deepseek"]) -> Published:
+    """DeepSeek lists models as columns and peak/off-peak as rows.
+
+    Standard tiers hold the peak prices; the off-peak prices go in an
+    ``off-peak`` mode, which the table's schedule picks by request time.
+    """
+    published = Published(source)
+    lines = text.splitlines()
+    models: list[str] = []
+    peak: dict[str, dict[str, Any]] = {}
+    off_peak: dict[str, dict[str, Any]] = {}
+    for line in lines:
+        if not line.strip().startswith("|"):
+            continue
+        cells = _cells(line)
+        if not models and cells[0] == "MODEL":
+            models = [re.sub(r"\(\d+\)$", "", c) for c in cells if c != "MODEL"]
+            peak = {m: {"above": 0} for m in models}
+            off_peak = {m: {"above": 0} for m in models}
+            continue
+        if not models or not cells[0].startswith("PRICING"):
+            continue
+        label = " ".join(cells[1 : -len(models)]).upper()
+        period = cells[-len(models) - 1].upper()
+        if "CACHE HIT" in label:
+            field_name = "cache_read"
+        elif "CACHE MISS" in label or "INPUT" in label:
+            field_name = "input"
+        elif "OUTPUT" in label:
+            field_name = "output"
+        else:
+            continue
+        target = peak if period == "PEAK" else off_peak if period == "OFF-PEAK" else None
+        if target is None:
+            continue
+        for model, cell in zip(models, cells[-len(models) :], strict=True):
+            value = price(cell)
+            if value is not None:
+                target[model][field_name] = value
+    for model in models:
+        if "input" in peak[model]:
+            published.standard[model] = [peak[model]]
+        if "input" in off_peak[model]:
+            published.modes.setdefault("off-peak", {})[model] = [off_peak[model]]
+    return published
+
+
+def parse_zai(text: str, source: str = PAGES["zai"]) -> Published:
+    """Z.ai's model tables: Model | Input | Cached Input | Cached Input Storage | Output."""
+    published = Published(source)
+    for _, rows in md_tables(text):
+        for row in rows:
+            name = row.get("Model", "").strip().strip("`")
+            if not name.lower().startswith("glm-") or "input" not in {k.lower() for k in row}:
+                continue
+            lower = {k.lower(): v for k, v in row.items()}
+            tier: dict[str, Any] = {"above": 0}
+            for column, field_name in (
+                ("input", "input"),
+                ("output", "output"),
+                ("cached input", "cache_read"),
+            ):
+                value = price(lower.get(column, ""))
+                if value is not None:
+                    tier[field_name] = value
+            if "input" in tier and "output" in tier:
+                published.standard[name.lower()] = [tier]
+    return published
+
+
+PARSERS = {
+    "anthropic": parse_anthropic,
+    "openai": parse_openai,
+    "google": parse_google,
+    "deepseek": parse_deepseek,
+    "zai": parse_zai,
+}
 
 
 # --- comparing --------------------------------------------------------------
