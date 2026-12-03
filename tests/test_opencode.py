@@ -149,3 +149,67 @@ def test_cli_check_infers_prices_for_unpriced_models(tmp_path, capsys):
 def test_cli_check_with_nothing_recorded(fixtures, capsys):
     assert main(["check", str(fixtures / "codex")]) == 0
     assert "No requests with a recorded cost" in capsys.readouterr().out
+
+
+def _tool(text=None, error=None, legacy=False):
+    if legacy:
+        return json.dumps({"type": "tool", "state": {"status": "completed", "output": text}})
+    state = (
+        {"status": "error", "error": error}
+        if error
+        else {
+            "status": "completed",
+            "content": [{"type": "text", "text": text}],
+        }
+    )
+    return json.dumps({"type": "tool", "name": "bash", "state": state})
+
+
+def test_tool_parts_flow_into_the_next_request_of_their_session(tmp_path):
+    path = tmp_path / "opencode.db"
+    con = sqlite3.connect(path)
+    con.executescript(
+        """
+        create table session_v2 (id text primary key, parent_id text, directory text);
+        create table session_message (id, session_id, type, seq, data);
+        create table session_part (message_id, session_id, ordinal, type, data);
+        insert into session_v2 values ('root', null, '/a'), ('child', 'root', '/a');
+        """
+    )
+    msgs = [
+        ("m1", "root", 1, _msg("claude-sonnet-4-6", 10, 5, created=1000)),
+        ("m2", "root", 2, _msg("claude-sonnet-4-6", 0, 0, created=2000)),  # no usage
+        ("m3", "root", 3, _msg("claude-sonnet-4-6", 10, 5, created=3000)),
+        ("c1", "child", 4, _msg("claude-haiku-4-5", 10, 5, created=1500)),
+        ("c2", "child", 5, _msg("claude-haiku-4-5", 10, 5, created=2500)),
+    ]
+    con.executemany(
+        "insert into session_message values (?, ?, 'assistant', ?, ?)",
+        [(m, s, q, d) for m, s, q, d in msgs],
+    )
+    parts = [
+        ("m1", "root", 0, "tool", _tool("a" * 400)),
+        ("m1", "root", 1, "text", json.dumps({"type": "text", "text": "x" * 999})),
+        ("m2", "root", 0, "tool", _tool(error="b" * 40)),
+        ("c1", "child", 0, "tool", _tool("c" * 8)),
+    ]
+    con.executemany("insert into session_part values (?, ?, ?, ?, ?)", parts)
+    con.commit()
+    con.close()
+    (session,) = opencode.load([path]).sessions
+    by_id = {t.id: t.tool_results for t in session.turns}
+    # m2 had no usage, so m1's and m2's tool output both reach m3; the child is separate.
+    assert by_id == {"m1": (), "m3": (100, 10), "c1": (), "c2": (2,)}
+
+
+def test_tool_parts_in_json_storage(tmp_path):
+    storage = tmp_path / "storage"
+    for d in ("message/ses_1", "part/msg_a"):
+        (storage / d).mkdir(parents=True)
+    for name, created in (("msg_a", 1), ("msg_b", 2)):
+        data = json.loads(_msg("claude-opus-4-5", 7, 3, created=created))
+        data["role"] = "assistant"
+        (storage / "message" / "ses_1" / f"{name}.json").write_text(json.dumps(data))
+    (storage / "part" / "msg_a" / "prt_1.json").write_text(_tool("z" * 41, legacy=True))
+    (session,) = opencode.load([storage]).sessions
+    assert [t.tool_results for t in session.turns] == [(), (11,)]
