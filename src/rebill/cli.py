@@ -13,8 +13,9 @@ from rebill.bill import GROUPS, Comparison, Line, bill, compare
 from rebill.calibrate import check, price_table
 from rebill.importers import AGENTS, Loaded, load_any
 from rebill.model import Session
-from rebill.policies import SCOPES, CacheTTL, Chain, CompactAt, SwapModel, ToolOutputCap
+from rebill.policies import SCOPES
 from rebill.pricing import PriceBook
+from rebill.scenarios import Settings, build, parse_tokens
 from rebill.sizing import calibrate
 from rebill.timeline import KINDS, TTL_SECONDS, threads
 
@@ -36,16 +37,11 @@ def _money(x: float) -> str:
 
 
 def token_count(text: str) -> int:
-    """``150000``, ``150k`` or ``1.5m`` as a token count."""
-    raw = text.strip().lower().replace("_", "").replace(",", "")
-    scale = {"k": 1_000, "m": 1_000_000}.get(raw[-1:], 1)
+    """``150000``, ``150k`` or ``1.5m`` as a token count, for argparse."""
     try:
-        value = float(raw[:-1] if scale != 1 else raw) * scale
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"not a token count: {text!r}") from None
-    if value < 0:
-        raise argparse.ArgumentTypeError("token counts can't be negative")
-    return int(value)
+        return parse_tokens(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
 
 
 def _filter(sessions: list[Session], since: date | None) -> list[Session]:
@@ -194,40 +190,40 @@ def _compare_table(rows: list[Comparison], total: Comparison, group: str) -> str
     return "\n".join(out)
 
 
+def _settings_from_args(args: argparse.Namespace) -> Settings:
+    return Settings(
+        model=args.model,
+        only_model=args.only_model,
+        scope=args.scope,
+        token_scale=args.token_scale,
+        cache_ttl=args.cache_ttl,
+        cap_tool_output=args.cap_tool_output,
+        compact_at=args.compact_at,
+        summary_tokens=args.summary_tokens,
+    )
+
+
 def cmd_whatif(args: argparse.Namespace) -> int:
     book = _book(args.prices)
-    if not any((args.model, args.cache_ttl, args.cap_tool_output is not None, args.compact_at)):
+    try:
+        settings = _settings_from_args(args)
+    except ValueError as exc:
+        print(f"{exc}.", file=sys.stderr)
+        return 2
+    if settings.empty:
         print(
             "Give at least one of --model, --cache-ttl, --cap-tool-output or --compact-at.",
             file=sys.stderr,
         )
         return 2
-    if args.compact_at and args.compact_at <= args.summary_tokens:
-        print("--compact-at must be larger than --summary-tokens.", file=sys.stderr)
-        return 2
     if args.model and args.model not in book:
         print(f"No price for {args.model!r}; add it with --prices FILE.", file=sys.stderr)
         return 2
-    steps: list = []
-    described: list[str] = []
-    if args.cap_tool_output is not None:
-        steps.append(ToolOutputCap(args.cap_tool_output))
-        described.append(f"tool results capped at {args.cap_tool_output:,} tokens")
-    compact = None
-    if args.compact_at:
-        compact = CompactAt(args.compact_at, summary_tokens=args.summary_tokens)
-        steps.append(compact)
-        described.append(f"compaction at {args.compact_at:,} prompt tokens")
-    if args.cache_ttl:
-        steps.append(CacheTTL(args.cache_ttl))
-        described.append(f"a {args.cache_ttl} prompt cache")
-    swap = None
-    if args.model:
-        swap = SwapModel(
-            to=args.model, match=args.only_model, scope=args.scope, token_scale=args.token_scale
-        )
-        steps.append(swap)
-    policy = Chain(tuple(steps))
+    built = build(settings)
+    policy, swap, compact = built.policy, built.swap, built.compact
+    described = [
+        p for p in settings.describe() if not settings.model or p != settings.describe()[-1]
+    ]
     agents = tuple(args.agent) if args.agent else AGENTS
     loaded = load_any(args.paths or None, agents=agents)
     sessions = _filter(loaded.sessions, args.since)

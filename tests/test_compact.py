@@ -146,4 +146,4 @@ def test_cli_compact_at(tmp_path, capsys):
     assert main(["whatif", str(path), "--compact-at", "60k"]) == 0
     assert "Replayed 1 compaction(s)" in capsys.readouterr().out
     assert main(["whatif", str(path), "--compact-at", "3k"]) == 2
-    assert "--summary-tokens" in capsys.readouterr().err
+    assert "larger than summary_tokens" in capsys.readouterr().err
