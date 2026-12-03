@@ -53,11 +53,13 @@ CLI usable at every step. Order is the current plan, not a promise.
   Google client and appends usage-only JSONL; the `sdk` reader prices it with
   each provider's rules. Unchecked transcript assumptions are listed in the
   README; samples from more users would still help.
+- [x] **M17 Ranges on estimates.** `whatif` and `compare` price a tool-output cap
+  at the 25th and 75th percentile of each session's size calibration and a
+  compaction at half and double the summary size, and print the range (also in
+  `--json`). Exact what-ifs (model, cache lifetime, mode) show none.
 
 ## Next
 
-- [ ] **M17 Uncertainty.** Every what-if reports what it held fixed and a range when
-  estimates (token counts of reconstructed layers) feed it.
 - [ ] **M18 Reports.** Markdown and HTML reports with per-session drill-down, for
   pasting into a pull request or a team wiki.
 - [ ] **M19 Price table updates.** A script that diffs the bundled table against the

@@ -131,6 +131,15 @@ prints it). On one real OpenCode history of 350 sessions the factor was 1.18
 (quartiles 1.10 to 1.29). The replay doesn't add the requests an agent might make
 to recover truncated output, so read the saving as an upper bound.
 
+Because the sizes are estimates, the what-if also prints a range: the same replay
+with each session's 25th and 75th percentile ratio in place of its median. A
+session with fewer than three usable tool steps can't be calibrated; its sizes
+are used as estimated, and the output says how many such sessions there were.
+
+```console
+Range: $36.90 to $38.71, with tool-output sizes from the 25th to the 75th percentile of each calibration.
+```
+
 ## Compact earlier
 
 ```console
@@ -139,6 +148,7 @@ total  reqs  recorded  what-if  change      %
 total  9417    $39.73   $38.14  -$1.58  -4.0%
 
 What-if: compaction at 60,000 prompt tokens. ...
+Range: $37.61 to $39.19, with summaries of 2,000 to 8,000 tokens.
 Replayed 85 compaction(s), each adding a summary request of 4,000 output tokens.
 ```
 
@@ -155,7 +165,9 @@ would pass N tokens:
 - every later request carries the shorter history forward.
 
 Compacting too often costs more than it saves: on the history above a 20k
-threshold was 27% more expensive, 60k saved 4% and 100k saved 1.7%. Only
+threshold was 27% more expensive, 60k saved 4% and 100k saved 1.7%. How long
+the agent's summaries really are is a guess, so the range printed under the
+result replays half and double `--summary-tokens`. Only
 compacting earlier than the agent did can be replayed (compactions it really did
 are kept), and the re-reads an agent makes after losing detail to a summary are
 not modelled.
