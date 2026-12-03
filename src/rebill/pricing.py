@@ -268,8 +268,9 @@ class PriceBook:
         when: datetime | date | None = None,
         mode: str = STANDARD,
         geo: str | None = None,
+        requests: int = 1,
     ) -> Cost | None:
-        """Price one request; ``None`` when the model isn't in the book.
+        """Price one request (or ``requests`` summed ones); ``None`` for an unknown model.
 
         A mode or geo the book has no price for is priced at standard, global
         rates, with a note saying so, rather than guessed.
@@ -294,12 +295,13 @@ class PriceBook:
                 notes.append(f"no {geo} inference price for {price.key}; priced at global")
             else:
                 factor *= scale
-        cost = price_usage(usage, period.tier_for(usage.prompt, listed).rates)
+        prompt = usage.prompt // max(requests, 1)
+        cost = price_usage(usage, period.tier_for(prompt, listed).rates)
         return cost.scaled(factor, *notes) if factor != 1.0 or notes else cost
 
     def price(self, turn: Turn) -> Cost | None:
         """Price a request as it was served: its model, date, mode and geo."""
-        return self.cost(turn.usage, turn.model, turn.timestamp, turn.mode, turn.geo)
+        return self.cost(turn.usage, turn.model, turn.timestamp, turn.mode, turn.geo, turn.requests)
 
 
 def price_usage(usage: Usage, rates: Rates) -> Cost:

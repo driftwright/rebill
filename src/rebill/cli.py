@@ -232,7 +232,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
         print("No sessions found.", file=sys.stderr)
         return 1
     rows, total = compare(sessions, book, policy, group=args.by)
-    changed = sum(1 for s in sessions for t in s.turns if policy(s, t) != t)
+    changed = sum(t.requests for s in sessions for t in s.turns if policy(s, t) != t)
     if args.json:
         doc = {
             "group": args.by,
@@ -264,7 +264,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     print(_compare_table(shown if args.by != "total" else [], total, args.by))
     print()
     if swap is not None:
-        moved = sum(1 for s in sessions for t in s.turns if swap.applies(t))
+        moved = sum(t.requests for s in sessions for t in s.turns if swap.applies(t))
         scale = f" with tokens x{args.token_scale:g}" if args.token_scale != 1 else ""
         described.append(f"{args.model} for {moved} request(s){scale}")
     print(
@@ -286,6 +286,9 @@ def cmd_whatif(args: argparse.Namespace) -> int:
         held.append("no re-reads after a compaction; compactions the agent did are kept")
     if settings.mode:
         held.append("no cache misses from switching speed mid-thread")
+    totals = sum(1 for s in sessions for t in s.turns if t.requests > 1)
+    if totals and (args.cache_ttl or compact is not None or args.cap_tool_output is not None):
+        held.append(f"{totals} per-model session total(s) with no request order, left as recorded")
     print(f"Held fixed: {', '.join(held)}.")
     if total.baseline.unpriced_turns or total.scenario.unpriced_turns:
         print("* includes requests with no price, left out of that column.")

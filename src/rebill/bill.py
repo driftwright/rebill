@@ -29,10 +29,10 @@ class Line:
     cost_of_recorded: float = 0.0
 
     def add(self, turn: Turn, cost: Cost | None) -> None:
-        self.turns += 1
+        self.turns += turn.requests
         self.usage = self.usage + turn.usage
         if cost is None:
-            self.unpriced_turns += 1
+            self.unpriced_turns += turn.requests
             self.unpriced_models.add(turn.model)
         else:
             self.cost = self.cost + cost

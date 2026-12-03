@@ -98,6 +98,10 @@ class Turn:
     ``mode`` is how the request was served (one of ``MODES``) and ``geo`` where
     inference ran (``"us"``, ``"global"``), when the transcript records them;
     both change the price, not the tokens.
+    ``requests`` is more than one when the transcript only keeps a total for
+    several requests (Copilot CLI's per-model session totals): the usage is
+    their sum, a long-context tier is chosen from the average prompt, and
+    replays that need request order leave it as recorded.
     """
 
     id: str
@@ -111,6 +115,7 @@ class Turn:
     tool_results: tuple[int, ...] = ()
     mode: str = STANDARD
     geo: str | None = None
+    requests: int = 1
 
 
 @dataclass

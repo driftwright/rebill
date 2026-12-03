@@ -36,6 +36,12 @@ def detect(path) -> str | None:
             continue
         if rec.get("type") in ("session_meta", "turn_context", "event_msg", "response_item"):
             return "codex"
+        if (
+            isinstance(rec.get("type"), str)
+            and rec["type"].startswith("session.")
+            and "data" in rec
+        ):
+            return "copilot-cli"
         if "projectHash" in rec or rec.get("type") == "gemini" or {"$set", "$rewindTo"} & set(rec):
             return "gemini-cli"
         if "sessionId" in rec or rec.get("type") in ("summary", "assistant", "user"):
@@ -43,7 +49,7 @@ def detect(path) -> str | None:
     return None
 
 
-AGENTS = ("claude-code", "codex", "opencode", "gemini-cli")
+AGENTS = ("claude-code", "codex", "opencode", "gemini-cli", "copilot-cli")
 
 
 def _is_opencode(path) -> bool:
@@ -59,7 +65,7 @@ def load_any(paths=None, agents: tuple[str, ...] = AGENTS) -> Loaded:
     """Load every supported transcript under ``paths`` (default: each agent's local store)."""
     from pathlib import Path
 
-    from rebill.importers import claude_code, codex, gemini_cli, opencode
+    from rebill.importers import claude_code, codex, copilot_cli, gemini_cli, opencode
     from rebill.importers._common import iter_jsonl_files
 
     readers = {
@@ -67,6 +73,7 @@ def load_any(paths=None, agents: tuple[str, ...] = AGENTS) -> Loaded:
         "codex": codex,
         "opencode": opencode,
         "gemini-cli": gemini_cli,
+        "copilot-cli": copilot_cli,
     }
     result = Loaded()
     if paths is None:

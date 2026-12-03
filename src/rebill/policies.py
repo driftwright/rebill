@@ -158,6 +158,8 @@ class CacheTTL:
         return plan
 
     def __call__(self, session: Session, turn: Turn) -> Turn:
+        if turn.requests > 1:
+            return turn  # a per-model total has no request order to replay
         return _planned(self._plans, session, self._plan).get(turn.id, turn)
 
 
@@ -285,6 +287,8 @@ class ToolOutputCap:
         return plan
 
     def __call__(self, session: Session, turn: Turn) -> Turn:
+        if turn.requests > 1:
+            return turn  # a per-model total has no request order to replay
         return _planned(self._plans, session, self._plan).get(turn.id, turn)
 
 
@@ -383,6 +387,8 @@ class CompactAt:
         return plan
 
     def __call__(self, session: Session, turn: Turn) -> Turn | list[Turn]:
+        if turn.requests > 1:
+            return turn  # a per-model total has no request order to replay
         result = _planned(self._plans, session, self._plan).get(turn.id)
         if result is None:
             return turn

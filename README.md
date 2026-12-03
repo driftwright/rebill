@@ -12,7 +12,8 @@ table.
 
 Status: early development. Billing, model swaps, cache-lifetime replays,
 tool-output caps, compaction replays and side-by-side comparisons work today for
-Claude Code, Codex CLI, OpenCode and Gemini CLI. See [ROADMAP.md](ROADMAP.md).
+Claude Code, Codex CLI, OpenCode and Gemini CLI, with session totals from GitHub
+Copilot CLI. See [ROADMAP.md](ROADMAP.md).
 
 Example output in this README uses illustrative numbers.
 
@@ -44,7 +45,8 @@ List prices as of 2026-12-03; cache writes priced per lifetime.
 With no paths, `rebill` reads `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`),
 `~/.codex/sessions` (or `$CODEX_HOME`) and OpenCode's
 `~/.local/share/opencode/opencode.db` (or under `$XDG_DATA_HOME`) and Gemini CLI's
-`~/.gemini/tmp/*/chats` (or under `$GEMINI_CLI_HOME`). Pass files or directories to
+`~/.gemini/tmp/*/chats` (or under `$GEMINI_CLI_HOME`), and Copilot CLI's
+`~/.copilot/session-state` (or `$COPILOT_HOME`). Pass files or directories to
 read something else; the format is detected per file. Group with `--by
 session|model|day|agent|mode|total`, filter with `--since YYYY-MM-DD`, and add
 `--json` for scripts.
@@ -233,6 +235,11 @@ the same order: tool-output cap, compaction, cache lifetime, model, mode and geo
   `input_tokens` includes its cached tokens, so the Codex reader splits it; Gemini's
   prompt count includes its cached tokens and leaves out thinking tokens, which
   are billed as output.
+- **Totals where that's all there is.** Copilot CLI only writes per-model session
+  totals (at shutdown), not each request. Those bill and swap models fine, with
+  the long-context tier chosen from the average prompt, but cache, compaction and
+  tool-output replays leave them as recorded. Copilot plans bill premium
+  requests; rebill shows what the tokens cost at API list prices.
 - **Billed means billed.** A Gemini CLI rewind hides messages from the
   conversation, but those requests were made and paid for, so they stay.
 - **Tiers per request.** Long-context rates (Anthropic's 200k and 100k lines,

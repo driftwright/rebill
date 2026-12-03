@@ -46,11 +46,15 @@ CLI usable at every step. Order is the current plan, not a promise.
   Anthropic's US-only inference (1.1x), read from Claude Code's `usage` (`speed`,
   `service_tier`, `inference_geo`) and Codex's `thread_settings_applied` tier;
   `bill --by mode`, `whatif --mode/--geo`.
+- [x] **M16a Gemini CLI and Copilot CLI.** Gemini chat recordings (JSONL and the
+  older JSON), rewinds still billed, subagents as sidechains; Copilot CLI
+  per-model session totals from `session.shutdown` as multi-request records.
 
 ## Next
 
-- [ ] **M16 More readers.** Gemini CLI, Copilot CLI and the OpenAI/Anthropic SDK
-  request logs, each with fixtures from real (redacted) files.
+- [ ] **M16 More readers.** OpenAI/Anthropic SDK request logs (no standard on-disk
+  format yet; likely an opt-in JSONL a wrapper writes), plus real redacted samples
+  from Gemini CLI and Copilot CLI users to check the readers against.
 - [ ] **M17 Uncertainty.** Every what-if reports what it held fixed and a range when
   estimates (token counts of reconstructed layers) feed it.
 - [ ] **M18 Reports.** Markdown and HTML reports with per-session drill-down, for
