@@ -237,6 +237,36 @@ underscores both work. Repeated `--sweep` flags are crossed with each other and
 with every scenario in the file. Within a scenario the policies always apply in
 the same order: tool-output cap, compaction, cache lifetime, model, mode and geo.
 
+## Write a report for a pull request or wiki
+
+```console
+$ rebill report --since 2026-11-01 > cost.md
+$ rebill report --compact-at 60k --format html -o compact-60k.html
+```
+
+`rebill report` writes the bill as Markdown (default) or one self-contained HTML
+page with no scripts or external files. It opens with a summary, then a table
+of the most expensive sessions (`--top`, default 20; `0` for all), and under it
+one collapsible `<details>` section per session with its tokens and cost by
+model. GitHub and GitLab render those sections in issues, pull requests and
+wikis.
+
+It takes every `whatif` option. With one, each session and model shows both
+costs, the summary says what was held fixed, and a what-if that rests on
+estimates gets a range for the total and for each session:
+
+```markdown
+## What-if report
+
+212 session(s), 9,417 request(s), $39.73 at list prices as of 2026-12-03.
+What-if (compaction at 60,000 prompt tokens): $38.14, -$1.58 (-4.0%).
+Range $37.61 to $39.19, with summaries of 2,000 to 8,000 tokens.
+```
+
+Session start times are in UTC. Session ids and working directories appear as
+written in the transcripts, so check a report before posting it somewhere
+public.
+
 ## How it counts
 
 - **One request, one bill.** Claude Code writes a JSONL line per content block

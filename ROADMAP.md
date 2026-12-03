@@ -57,11 +57,12 @@ CLI usable at every step. Order is the current plan, not a promise.
   at the 25th and 75th percentile of each session's size calibration and a
   compaction at half and double the summary size, and print the range (also in
   `--json`). Exact what-ifs (model, cache lifetime, mode) show none.
+- [x] **M18 Reports.** `rebill report` writes Markdown or self-contained HTML:
+  summary, top sessions, a `<details>` drill-down per session by model, and the
+  what-if columns and ranges when given `whatif` options.
 
 ## Next
 
-- [ ] **M18 Reports.** Markdown and HTML reports with per-session drill-down, for
-  pasting into a pull request or a team wiki.
 - [ ] **M19 Price table updates.** A script that diffs the bundled table against the
   providers' published prices, so updates are reviewed changes with sources.
 - [ ] **M20 CI gate.** Compare two transcript sets (before/after a config change) and
