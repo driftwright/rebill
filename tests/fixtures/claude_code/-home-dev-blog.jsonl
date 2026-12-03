@@ -1,0 +1,1 @@
+{"sessionId": "0a1b", "cwd": "/home/dev/blog", "type": "assistant", "uuid": "o1", "timestamp": "2025-06-02T14:00:00Z", "costUSD": 0.0123, "message": {"id": "msg_old", "model": "claude-sonnet-4-20250514", "usage": {"input_tokens": 1000, "cache_creation_input_tokens": 2000, "cache_read_input_tokens": 5000, "output_tokens": 300}}}

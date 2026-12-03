@@ -1,0 +1,135 @@
+"""Claude Code session logs (``~/.claude/projects/<project>/<session>.jsonl``).
+
+Claude Code writes one JSONL line per content block, so a single API response
+with a thinking block, a text block and two tool calls appears as four
+``assistant`` lines that share ``message.id`` and repeat the same ``usage``.
+Summing every line overcounts by the number of blocks. We key requests by
+``message.id`` (falling back to ``requestId``) and merge repeats field by field,
+keeping the largest count, since streamed snapshots only ever grow.
+
+Subagent transcripts (``<session>/subagents/agent-*.jsonl``, or lines marked
+``isSidechain``) carry the parent's ``sessionId`` and are folded into that
+session with ``Turn.sidechain`` set.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
+
+from rebill.importers import Loaded
+from rebill.importers._common import as_int, iter_jsonl_files, parse_time, read_jsonl
+from rebill.model import Session, Turn, Usage
+
+AGENT = "claude-code"
+SYNTHETIC_MODEL = "<synthetic>"
+
+
+def default_paths() -> list[Path]:
+    roots = os.environ.get("CLAUDE_CONFIG_DIR")
+    bases = [Path(p) for p in roots.split(",")] if roots else [Path.home() / ".claude"]
+    return [b / "projects" for b in bases if (b / "projects").is_dir()]
+
+
+def _usage(raw: dict[str, Any]) -> Usage:
+    creation = raw.get("cache_creation")
+    writes: dict[str, int] = {}
+    if isinstance(creation, dict):
+        writes["5m"] = as_int(creation.get("ephemeral_5m_input_tokens"))
+        writes["1h"] = as_int(creation.get("ephemeral_1h_input_tokens"))
+    total_writes = as_int(raw.get("cache_creation_input_tokens"))
+    # Older logs only have the total; anything not broken down was a 5-minute write.
+    if total_writes > sum(writes.values()):
+        writes["5m"] = writes.get("5m", 0) + total_writes - sum(writes.values())
+    return Usage(
+        input=as_int(raw.get("input_tokens")),
+        output=as_int(raw.get("output_tokens")),
+        cache_read=as_int(raw.get("cache_read_input_tokens")),
+        cache_writes=writes,
+    )
+
+
+def _merge(a: Usage, b: Usage) -> Usage:
+    ttls = set(a.cache_writes) | set(b.cache_writes)
+    return Usage(
+        input=max(a.input, b.input),
+        output=max(a.output, b.output),
+        cache_read=max(a.cache_read, b.cache_read),
+        cache_writes={t: max(a.cache_writes.get(t, 0), b.cache_writes.get(t, 0)) for t in ttls},
+        reasoning=max(a.reasoning, b.reasoning),
+    )
+
+
+def load(paths: Iterable[str | Path] | None = None) -> Loaded:
+    """Read Claude Code transcripts from files or directories (default: local install)."""
+    files = list(iter_jsonl_files(default_paths() if paths is None else paths))
+    result = Loaded(files=len(files))
+    sessions: dict[str, Session] = {}
+    turns: dict[str, dict[str, Turn]] = {}
+
+    for path in files:
+        is_subagent_file = path.parent.name == "subagents" or path.name.startswith("agent-")
+        for _, rec in read_jsonl(path):
+            if rec is None:
+                result.malformed_lines += 1
+                continue
+            if rec.get("type") != "assistant":
+                continue
+            msg = rec.get("message")
+            if not isinstance(msg, dict) or not isinstance(msg.get("usage"), dict):
+                continue
+            model = msg.get("model") or "unknown"
+            if model == SYNTHETIC_MODEL:
+                continue
+            session_id = str(rec.get("sessionId") or path.stem)
+            key = str(msg.get("id") or rec.get("requestId") or rec.get("uuid") or "")
+            if not key:
+                result.warnings.append(f"{path}: assistant record without an id; skipped")
+                continue
+
+            session = sessions.get(session_id)
+            if session is None:
+                session = sessions[session_id] = Session(id=session_id, agent=AGENT)
+                turns[session_id] = {}
+            if session.cwd is None and isinstance(rec.get("cwd"), str):
+                session.cwd = rec["cwd"]
+            if str(path) not in session.sources:
+                session.sources.append(str(path))
+
+            cost = rec.get("costUSD")
+            turn = Turn(
+                id=key,
+                model=model,
+                usage=_usage(msg["usage"]),
+                timestamp=parse_time(rec.get("timestamp")),
+                provider="anthropic",
+                sidechain=bool(rec.get("isSidechain")) or is_subagent_file,
+                recorded_cost=float(cost) if isinstance(cost, (int, float)) else None,
+            )
+            seen = turns[session_id].get(key)
+            if seen is None:
+                turns[session_id][key] = turn
+                continue
+            result.duplicate_records += 1
+            turns[session_id][key] = Turn(
+                id=key,
+                model=seen.model,
+                usage=_merge(seen.usage, turn.usage),
+                timestamp=seen.timestamp or turn.timestamp,
+                provider=seen.provider,
+                sidechain=seen.sidechain or turn.sidechain,
+                recorded_cost=seen.recorded_cost
+                if seen.recorded_cost is not None
+                else turn.recorded_cost,
+            )
+
+    for session_id, session in sessions.items():
+        session.turns = sorted(
+            turns[session_id].values(),
+            key=lambda t: (t.timestamp is None, t.timestamp or 0, t.id),
+        )
+        result.sessions.append(session)
+    result.sessions.sort(key=lambda s: (s.started is None, s.started or 0, s.id))
+    return result
