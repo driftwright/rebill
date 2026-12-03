@@ -4,7 +4,7 @@ All notable changes to rebill. The `--json` output follows its own `format`
 number, described in [docs/json.md](docs/json.md); a change to it is called out
 here.
 
-## 0.1.1 (unreleased)
+## 0.1.1 (2026-12-03)
 
 - `--until YYYY-MM-DD` on `bill`, `whatif`, `compare`, `report` and `check`,
   next to `--since`; both ends are inclusive UTC days.
