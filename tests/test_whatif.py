@@ -77,7 +77,7 @@ def test_cli_whatif(fixtures, capsys):
     assert doc["total"]["whatif"]["cost"]["total"] < doc["total"]["recorded"]["cost"]["total"]
     assert main(argv) == 0
     out = capsys.readouterr().out
-    assert "claude-sonnet-4-6 for 2 request(s). 2 of 8 request(s) billed differently." in out
+    assert "claude-sonnet-4-6 for 2 request(s). 2 of 13 request(s) billed differently." in out
 
 
 def test_cli_whatif_rejects_unpriced_target(fixtures, capsys):

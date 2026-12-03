@@ -10,8 +10,8 @@ from rebill.pricing import PriceBook
 
 def test_load_any_detects_each_agent(fixtures):
     loaded = load_any([fixtures])
-    assert {s.agent for s in loaded.sessions} == {"claude-code", "codex"}
-    assert len(loaded.sessions) == 4
+    assert {s.agent for s in loaded.sessions} == {"claude-code", "codex", "gemini-cli"}
+    assert len(loaded.sessions) == 6
 
 
 def test_bill_by_model_prices_every_request(fixtures):
@@ -21,7 +21,7 @@ def test_bill_by_model_prices_every_request(fixtures):
     # msg_01: 12 in, 310 out, 18000 1h writes; msg_02: 3 in, 120 out, 18000 read, 2500 1h writes.
     expected = (15 * 5 + 430 * 25 + 18000 * 0.5 + 20500 * 10) / 1e6
     assert opus.cost.total == pytest.approx(expected)
-    assert total.turns == 8
+    assert total.turns == 13
     assert total.unpriced_turns == 0
     assert total.cost.total == pytest.approx(sum(line.cost.total for line in lines))
 
@@ -31,7 +31,7 @@ def test_unknown_models_are_counted_not_priced_as_free(fixtures):
     empty = PriceBook({})
     _, total = bill(sessions, empty)
     assert total.cost.total == 0
-    assert total.unpriced_turns == 8
+    assert total.unpriced_turns == 13
     assert "gpt-5" in total.unpriced_models
 
 
@@ -46,14 +46,14 @@ def test_recorded_cost_is_compared_against_the_same_requests(fixtures):
 
 def test_group_by_day_is_chronological(fixtures):
     lines, _ = bill(load_any([fixtures]).sessions, PriceBook.default(), group="day")
-    assert [line.key for line in lines] == ["2025-06-02", "2026-11-29", "2026-11-30"]
+    assert [line.key for line in lines] == ["2025-06-02", "2026-10-02", "2026-11-29", "2026-11-30"]
 
 
 def test_cli_json_output(fixtures, capsys):
     assert main(["bill", str(fixtures), "--by", "agent", "--json"]) == 0
     doc = json.loads(capsys.readouterr().out)
-    assert {line["key"] for line in doc["lines"]} == {"claude-code", "codex"}
-    assert doc["import"]["duplicate_records"] == 3
+    assert {line["key"] for line in doc["lines"]} == {"claude-code", "codex", "gemini-cli"}
+    assert doc["import"]["duplicate_records"] == 4
     assert doc["total"]["cost"]["total"] > 0
 
 
@@ -68,7 +68,7 @@ def test_cli_text_marks_unpriced_rows(fixtures, tmp_path, capsys):
 def test_cli_since_filters_requests(fixtures, capsys):
     assert main(["bill", str(fixtures), "--since", "2026-11-30", "--json"]) == 0
     doc = json.loads(capsys.readouterr().out)
-    assert doc["sessions"] == 1
+    assert doc["sessions"] == 2
 
 
 def test_cli_reports_no_sessions(tmp_path, capsys):

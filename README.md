@@ -12,7 +12,7 @@ table.
 
 Status: early development. Billing, model swaps, cache-lifetime replays,
 tool-output caps, compaction replays and side-by-side comparisons work today for
-Claude Code, Codex CLI and OpenCode. See [ROADMAP.md](ROADMAP.md).
+Claude Code, Codex CLI, OpenCode and Gemini CLI. See [ROADMAP.md](ROADMAP.md).
 
 Example output in this README uses illustrative numbers.
 
@@ -43,9 +43,10 @@ List prices as of 2026-12-03; cache writes priced per lifetime.
 
 With no paths, `rebill` reads `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`),
 `~/.codex/sessions` (or `$CODEX_HOME`) and OpenCode's
-`~/.local/share/opencode/opencode.db` (or under `$XDG_DATA_HOME`). Pass files or directories to read
-something else; the format is detected per file. Group with `--by
-session|model|day|agent|total`, filter with `--since YYYY-MM-DD`, and add
+`~/.local/share/opencode/opencode.db` (or under `$XDG_DATA_HOME`) and Gemini CLI's
+`~/.gemini/tmp/*/chats` (or under `$GEMINI_CLI_HOME`). Pass files or directories to
+read something else; the format is detected per file. Group with `--by
+session|model|day|agent|mode|total`, filter with `--since YYYY-MM-DD`, and add
 `--json` for scripts.
 
 ## Ask what it would have cost
@@ -117,7 +118,7 @@ A large tool result (a full file read, a long test log) is written to the cache
 once and then read back by every later request in the thread until the
 conversation is compacted. `--cap-tool-output N` replays the thread as if each
 result had been cut to N tokens and removes the excess from all of those
-requests. It works on Claude Code, Codex and OpenCode transcripts.
+requests. It works on Claude Code, Codex, OpenCode and Gemini CLI transcripts.
 
 Result sizes start as a text estimate (four characters per token) and are then
 corrected per session: in a tool loop the real prompt grows by about the previous
@@ -229,7 +230,11 @@ the same order: tool-output cap, compaction, cache lifetime, model, mode and geo
   `token_count` frames; a frame only counts when the running total moved.
 - **Disjoint buckets.** Every request is stored as uncached input, cache reads,
   cache writes per lifetime (`5m`, `1h`, `30m`, `12h`) and output. OpenAI's
-  `input_tokens` includes its cached tokens, so the Codex reader splits it.
+  `input_tokens` includes its cached tokens, so the Codex reader splits it; Gemini's
+  prompt count includes its cached tokens and leaves out thinking tokens, which
+  are billed as output.
+- **Billed means billed.** A Gemini CLI rewind hides messages from the
+  conversation, but those requests were made and paid for, so they stay.
 - **Tiers per request.** Long-context rates (Anthropic's 200k and 100k lines,
   OpenAI's 272k) are chosen per request from its whole prompt, cache reads and
   writes included, the way the providers bill them.

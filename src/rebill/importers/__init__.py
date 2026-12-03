@@ -36,12 +36,14 @@ def detect(path) -> str | None:
             continue
         if rec.get("type") in ("session_meta", "turn_context", "event_msg", "response_item"):
             return "codex"
+        if "projectHash" in rec or rec.get("type") == "gemini" or {"$set", "$rewindTo"} & set(rec):
+            return "gemini-cli"
         if "sessionId" in rec or rec.get("type") in ("summary", "assistant", "user"):
             return "claude-code"
     return None
 
 
-AGENTS = ("claude-code", "codex", "opencode")
+AGENTS = ("claude-code", "codex", "opencode", "gemini-cli")
 
 
 def _is_opencode(path) -> bool:
@@ -55,10 +57,17 @@ def _is_opencode(path) -> bool:
 
 def load_any(paths=None, agents: tuple[str, ...] = AGENTS) -> Loaded:
     """Load every supported transcript under ``paths`` (default: each agent's local store)."""
-    from rebill.importers import claude_code, codex, opencode
+    from pathlib import Path
+
+    from rebill.importers import claude_code, codex, gemini_cli, opencode
     from rebill.importers._common import iter_jsonl_files
 
-    readers = {"claude-code": claude_code, "codex": codex, "opencode": opencode}
+    readers = {
+        "claude-code": claude_code,
+        "codex": codex,
+        "opencode": opencode,
+        "gemini-cli": gemini_cli,
+    }
     result = Loaded()
     if paths is None:
         for name in agents:
@@ -72,6 +81,13 @@ def load_any(paths=None, agents: tuple[str, ...] = AGENTS) -> Loaded:
         kind = detect(path)
         if kind in buckets:
             buckets[kind].append(path)
+    if "gemini-cli" in buckets:
+        # Older Gemini CLI versions wrote one JSON file per session.
+        buckets["gemini-cli"].extend(
+            p
+            for p in gemini_cli.recording_files(paths)
+            if p.suffix == ".json" and Path(p).name.startswith("session-")
+        )
     for name, files in buckets.items():
         if files:
             result.extend(readers[name].load(files))

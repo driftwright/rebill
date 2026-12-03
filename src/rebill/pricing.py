@@ -130,7 +130,7 @@ class Cost:
         )
 
 
-_PREFIX = re.compile(r"^(?:(?:us|eu|apac|global)\.)?(?:anthropic|openai)[./]")
+_PREFIX = re.compile(r"^(?:(?:us|eu|apac|global)\.)?(?:anthropic|openai|google|models)[./]")
 _DATE_SUFFIX = re.compile(r"(?:-\d{8}|-\d{4}-\d{2}-\d{2}|@\d{8})$")
 _VERSION_SUFFIX = re.compile(r"-v\d+(?::\d+)?$")
 _BRACKET_SUFFIX = re.compile(r"\[[^\]]*\]$")

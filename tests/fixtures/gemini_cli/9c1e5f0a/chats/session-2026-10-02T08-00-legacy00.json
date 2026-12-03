@@ -1,0 +1,29 @@
+{
+ "sessionId": "legacy-0001",
+ "projectHash": "9c1e5f0a",
+ "startTime": "2026-10-02T08:00:00.000Z",
+ "lastUpdated": "2026-10-02T08:05:00.000Z",
+ "messages": [
+  {
+   "id": "lu",
+   "timestamp": "2026-10-02T08:00:01.000Z",
+   "type": "user",
+   "content": "hi"
+  },
+  {
+   "id": "lg",
+   "timestamp": "2026-10-02T08:00:03.000Z",
+   "type": "gemini",
+   "content": "Hello.",
+   "model": "gemini-2.5-flash-lite",
+   "tokens": {
+    "input": 2000,
+    "output": 40,
+    "cached": 0,
+    "thoughts": 0,
+    "tool": 0,
+    "total": 2040
+   }
+  }
+ ]
+}

@@ -1,0 +1,2 @@
+{"sessionId": "5c8e3fa1-0000-4000-8000-00000000bb02", "projectHash": "9c1e5f0a", "startTime": "2026-11-30T10:00:20.000Z", "kind": "subagent"}
+{"id": "s1", "timestamp": "2026-11-30T10:00:25.000Z", "type": "gemini", "content": "Found 3 callers.", "model": "gemini-3-flash-preview", "tokens": {"input": 6000, "output": 90, "cached": 0, "thoughts": 0, "tool": 0, "total": 6090}}
