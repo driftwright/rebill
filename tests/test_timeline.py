@@ -137,3 +137,22 @@ def test_chain_applies_cache_then_model():
 def test_unknown_ttl_rejected():
     with pytest.raises(ValueError):
         CacheTTL("2h")
+
+
+def test_cli_timeline_and_cache_whatif(fixtures, capsys):
+    from rebill.cli import main
+
+    assert main(["timeline", "7f3c", str(fixtures)]) == 0
+    out = capsys.readouterr().out
+    assert "[agent-b81e]" in out and "2 first, 1 hit" in out
+    assert main(["timeline", "nope", str(fixtures)]) == 1
+    capsys.readouterr()
+    # The fixture wrote 1h caches for requests seconds apart: a 5m cache is cheaper.
+    assert main(["whatif", str(fixtures), "--cache-ttl", "5m", "--json"]) == 0
+    import json
+
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["changed_requests"] == 2
+    assert doc["total"]["whatif"]["cost"]["total"] < doc["total"]["recorded"]["cost"]["total"]
+    assert main(["whatif", str(fixtures)]) == 2
+    assert "at least one" in capsys.readouterr().err

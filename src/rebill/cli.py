@@ -1,4 +1,4 @@
-"""Command line: ``rebill bill`` and ``rebill prices``."""
+"""Command line: ``rebill bill``, ``whatif``, ``timeline``, ``check`` and ``prices``."""
 
 from __future__ import annotations
 
@@ -13,8 +13,9 @@ from rebill.bill import GROUPS, Comparison, Line, bill, compare
 from rebill.calibrate import check, price_table
 from rebill.importers import AGENTS, Loaded, load_any
 from rebill.model import Session
-from rebill.policies import SCOPES, SwapModel
+from rebill.policies import SCOPES, CacheTTL, Chain, SwapModel
 from rebill.pricing import PriceBook
+from rebill.timeline import KINDS, TTL_SECONDS, threads
 
 
 def _book(path: str | None) -> PriceBook:
@@ -181,12 +182,24 @@ def _compare_table(rows: list[Comparison], total: Comparison, group: str) -> str
 
 def cmd_whatif(args: argparse.Namespace) -> int:
     book = _book(args.prices)
-    if args.model not in book:
+    if not args.model and not args.cache_ttl:
+        print("Give at least one of --model or --cache-ttl.", file=sys.stderr)
+        return 2
+    if args.model and args.model not in book:
         print(f"No price for {args.model!r}; add it with --prices FILE.", file=sys.stderr)
         return 2
-    policy = SwapModel(
-        to=args.model, match=args.only_model, scope=args.scope, token_scale=args.token_scale
-    )
+    steps: list = []
+    described: list[str] = []
+    if args.cache_ttl:
+        steps.append(CacheTTL(args.cache_ttl))
+        described.append(f"a {args.cache_ttl} prompt cache")
+    swap = None
+    if args.model:
+        swap = SwapModel(
+            to=args.model, match=args.only_model, scope=args.scope, token_scale=args.token_scale
+        )
+        steps.append(swap)
+    policy = Chain(tuple(steps))
     agents = tuple(args.agent) if args.agent else AGENTS
     loaded = load_any(args.paths or None, agents=agents)
     sessions = _filter(loaded.sessions, args.since)
@@ -194,6 +207,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
         print("No sessions found.", file=sys.stderr)
         return 1
     rows, total = compare(sessions, book, policy, group=args.by)
+    changed = sum(1 for s in sessions for t in s.turns if policy(s, t) != t)
     if args.json:
         doc = {
             "group": args.by,
@@ -202,7 +216,9 @@ def cmd_whatif(args: argparse.Namespace) -> int:
                 "match": args.only_model,
                 "scope": args.scope,
                 "token_scale": args.token_scale,
+                "cache_ttl": args.cache_ttl,
             },
+            "changed_requests": changed,
             "prices_as_of": book.as_of,
             "rows": [
                 {"key": r.key, "recorded": r.baseline.to_dict(), "whatif": r.scenario.to_dict()}
@@ -216,14 +232,73 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     shown = rows[: args.top] if args.top else rows
     print(_compare_table(shown if args.by != "total" else [], total, args.by))
     print()
-    moved = total.scenario.turns - sum(
-        1 for s in sessions for t in s.turns if not policy.applies(t)
+    if swap is not None:
+        moved = sum(1 for s in sessions for t in s.turns if swap.applies(t))
+        scale = f" with tokens x{args.token_scale:g}" if args.token_scale != 1 else ""
+        described.append(f"{args.model} for {moved} request(s){scale}")
+    print(
+        f"What-if: {' and '.join(described)}. {changed} of {total.baseline.turns} request(s)"
+        " billed differently."
     )
-    print(f"Re-billed {moved} of {total.baseline.turns} request(s) as {args.model}", end="")
-    print(f" with tokens x{args.token_scale:g}." if args.token_scale != 1 else ".")
-    print("Same requests, same cache hits; only the price per token changes.")
+    held = ["the same requests in the same order"]
+    if not args.cache_ttl:
+        held.append("the same cache hits")
+    else:
+        held.append("the same timing; only misses caused by cache expiry change")
+    print(f"Held fixed: {', '.join(held)}.")
     if total.baseline.unpriced_turns or total.scenario.unpriced_turns:
         print("* includes requests with no price, left out of that column.")
+    return 0
+
+
+def _gap(seconds: float | None) -> str:
+    if seconds is None:
+        return "-"
+    if seconds < 60:
+        return f"{seconds:.0f}s"
+    if seconds < 3600:
+        return f"{seconds / 60:.1f}m"
+    return f"{seconds / 3600:.1f}h"
+
+
+def cmd_timeline(args: argparse.Namespace) -> int:
+    book = _book(args.prices)
+    agents = tuple(args.agent) if args.agent else AGENTS
+    sessions = load_any(args.paths or None, agents=agents).sessions
+    matches = [s for s in sessions if s.id.startswith(args.session)]
+    if len(matches) != 1:
+        found = "no session" if not matches else f"{len(matches)} sessions"
+        print(f"{found} matching {args.session!r}.", file=sys.stderr)
+        return 1
+    session = matches[0]
+    counts = dict.fromkeys(KINDS, 0)
+    idle_cost = 0.0
+    out = [f"session {session.id} ({session.agent}) {session.cwd or ''}".rstrip()]
+    for name, steps in threads(session).items():
+        out.append(f"\n[{name}]")
+        out.append(
+            f"{'time':8}  {'gap':>6}  {'kind':12}  {'prompt':>7}  {'read':>7}  {'write':>7}"
+            f"  {'out':>6}  {'cost':>8}  model"
+        )
+        for step in steps:
+            t, u = step.turn, step.turn.usage
+            counts[step.kind] += 1
+            cost = book.cost(u, t.model, t.timestamp)
+            if step.kind == "idle-rebuild" and cost is not None:
+                idle_cost += cost.cache_write
+            when = t.timestamp.strftime("%H:%M:%S") if t.timestamp else "-"
+            out.append(
+                f"{when:8}  {_gap(step.gap):>6}  {step.kind:12}  {_tokens(u.prompt):>7}"
+                f"  {_tokens(u.cache_read):>7}  {_tokens(u.cache_write):>7}"
+                f"  {_tokens(u.output):>6}  {_money(cost.total) if cost else '?':>8}  {t.model}"
+            )
+    print("\n".join(out))
+    print()
+    print(", ".join(f"{n} {k}" for k, n in counts.items() if n))
+    if counts["idle-rebuild"]:
+        print(
+            f"Cache writes on idle rebuilds: {_money(idle_cost)}. Try: rebill whatif --cache-ttl 1h"
+        )
     return 0
 
 
@@ -328,7 +403,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     w = sub.add_parser("whatif", help="what the same sessions would cost on another model")
     w.add_argument("paths", nargs="*", help="transcript files or directories (default: local)")
-    w.add_argument("--model", required=True, help="bill matching requests as this model")
+    w.add_argument("--model", help="bill matching requests as this model")
+    w.add_argument(
+        "--cache-ttl", choices=tuple(TTL_SECONDS), help="replay with this prompt-cache lifetime"
+    )
     w.add_argument("--only-model", metavar="GLOB", help="only swap requests whose model matches")
     w.add_argument("--scope", choices=SCOPES, default="all", help="main thread, subagents or all")
     w.add_argument(
@@ -341,6 +419,13 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("--top", type=int, help="show only the N most expensive rows")
     w.add_argument("--json", action="store_true", help="machine-readable output")
     w.set_defaults(func=cmd_whatif)
+
+    t = sub.add_parser("timeline", help="cache hits and misses, request by request")
+    t.add_argument("session", help="session id or a unique prefix of it")
+    t.add_argument("paths", nargs="*", help="transcript files or directories (default: local)")
+    t.add_argument("--agent", action="append", choices=AGENTS)
+    t.add_argument("--prices", help="JSON price table merged over the bundled one")
+    t.set_defaults(func=cmd_timeline)
 
     c = sub.add_parser("check", help="compare prices with costs the agents recorded")
     c.add_argument("paths", nargs="*", help="transcript files or directories (default: local)")

@@ -26,15 +26,13 @@ CLI usable at every step. Order is the current plan, not a promise.
   requests that disagree most, and least-squares rates for unpriced models written
   out as a `--prices` file. On a real 9,417-request OpenCode store the inferred
   rates reproduce the recorded total exactly.
+- [x] **M9 Request timeline.** Requests carry a thread; `rebill timeline SESSION` labels
+  each one hit, idle rebuild, model switch, other rebuild, first or uncached.
+- [x] **M10 Cache lifetime policy.** `whatif --cache-ttl 5m|30m|1h|12h`, combinable with
+  `--model`.
 
 ## Next
 
-- [ ] **M9 Request timeline.** Per session, the gap between consecutive requests on
-  the same thread and model, and which requests were cache hits, rebuilds after an
-  idle gap, or rebuilds after a model switch. Shown by `rebill timeline SESSION`.
-- [ ] **M10 Cache lifetime policy.** `whatif --cache-ttl 1h|5m`: replay the timeline
-  with a different cache lifetime. A rebuild after a gap shorter than the new
-  lifetime becomes a cache read; writes are re-priced at the new lifetime's rate.
 - [ ] **M11 Prompt reconstruction.** Rebuild each request's prompt as layers (system
   and tools, conversation, tool results) from transcript content, with token
   estimates scaled per session to match the recorded prompt sizes.

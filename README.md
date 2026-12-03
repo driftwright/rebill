@@ -10,9 +10,9 @@ output. You answer that from your own history instead of a guess, and every
 number traces back to a request in a transcript and a dated line in a price
 table.
 
-Status: early development. Billing and model swaps work today for Claude Code,
-Codex CLI and OpenCode; cache, compaction
-and tool-output policies are next. See [ROADMAP.md](ROADMAP.md).
+Status: early development. Billing, model swaps and cache-lifetime replays work
+today for Claude Code, Codex CLI and OpenCode; compaction and tool-output
+policies are next. See [ROADMAP.md](ROADMAP.md).
 
 ## Install
 
@@ -73,6 +73,39 @@ A model swap holds the work fixed: the same requests with the same contents and
 the same cache hits, priced at different rates. A different model would have
 taken a different path, so treat the result as the price of the work you
 actually did, not a forecast.
+
+## See where the cache missed
+
+```console
+$ rebill timeline 7f3c
+session 7f3c2a10 (claude-code) /home/dev/shop
+
+[main]
+time         gap  kind           prompt     read    write     out      cost  model
+09:00:04       -  first           18.0k        0    18.0k     310     $0.19  claude-opus-4-5-20251101
+09:00:12      8s  hit             20.5k    18.0k     2.5k     120     $0.04  claude-opus-4-5-20251101
+09:14:40   14.5m  idle-rebuild    21.1k        0    21.0k      95     $0.21  claude-opus-4-5-20251101
+...
+```
+
+Each request is compared with the previous one in the same thread (main or a
+given subagent): a `hit` read back what was cached, an `idle-rebuild` missed
+because the gap outlived the cache lifetime, a `model-switch` missed because
+caches don't carry across models, and a `rebuild` missed for another reason
+such as compaction.
+
+## Replay a different cache lifetime
+
+```console
+$ rebill whatif --cache-ttl 1h
+```
+
+With a longer lifetime, an idle rebuild whose gap fits inside it reads back what
+the previous request had cached instead of writing it again; with a shorter one,
+a hit after a long gap becomes a write. Every write is billed at the new
+lifetime's rate (Anthropic charges 1.25x input for 5-minute writes and 2x for
+1-hour ones), so a longer cache only pays off when you actually pause between
+requests. `--cache-ttl` and `--model` can be combined.
 
 ## How it counts
 
