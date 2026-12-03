@@ -236,3 +236,16 @@ def test_gemini_batch_and_flex_have_their_own_published_rates():
     assert not batch.notes  # a listed price, not a fallback to standard
     flex = book.cost(usage, "gemini-4-neon", mode="flex")
     assert (flex.input, flex.output, flex.cache_read) == pytest.approx((1.5, 7.5, 0.075))
+
+
+def test_gemini_priority_has_its_own_published_rates():
+    book = PriceBook.default()
+    usage = Usage(input=100_000, cache_read=100_000, output=100_000)  # under 200k: base tier
+    priority = book.cost(usage, "gemini-3.1-pro-preview", mode="priority")
+    got = (priority.input, priority.output, priority.cache_read)
+    assert got == pytest.approx((0.36, 2.16, 0.036))
+    assert not priority.notes
+    long = book.cost(Usage(input=300_000), "gemini-3.1-pro-preview", mode="priority")
+    assert long.input == pytest.approx(0.3 * 7.2)  # the long-context priority tier
+    # Anthropic's priority tier is a capacity commitment with no list price.
+    assert book.cost(usage, "claude-sonnet-4-6", mode="priority").notes
