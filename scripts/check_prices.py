@@ -12,7 +12,7 @@ with the period in force today in ``src/rebill/data/prices.json``:
 * per-model mode prices the page lists (Anthropic and OpenAI fast, OpenAI
   ultrafast), and scheduled ultrafast list prices against a dated period;
 * batch and flex prices against the table's ``mode_scales`` (Anthropic, OpenAI),
-  or against per-model batch and flex tiers (Gemini's Batch and Flex tabs).
+  or against per-model tiers (Gemini's Batch, Flex and Priority tabs).
 
 ``--apply`` writes changed prices for models already in the table and sets
 ``as_of``; new models, scheduled prices and scale mismatches are only listed,
@@ -249,7 +249,7 @@ def _row(rows: dict[str, list], prefix: str) -> list:
     return next((v for k, v in rows.items() if k.startswith(prefix)), [])
 
 
-GEMINI_MODES = ("batch", "flex")  # tabs read besides Standard; Priority isn't yet
+GEMINI_MODES = ("batch", "flex", "priority")  # tabs read besides Standard
 
 
 def _gemini_tiers(body: str) -> list[dict[str, Any]]:

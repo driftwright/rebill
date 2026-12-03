@@ -124,12 +124,13 @@ def test_pages_parse_into_tiers():
     assert set(google.standard) == {"gemini-9-pro", "gemini-9-pro-tools"}  # live is skipped
     assert google.standard["gemini-9-pro"][1] == tier(200_000, input=4, output=18, cache_read=0.4)
     # Batch keeps the standard cache price ("Same as Standard"); a tab without both input
-    # and output prices (Flex here) gives nothing, and Priority isn't read.
+    # and output prices (Flex here) gives nothing. Priority is read like Batch.
     assert google.modes["batch"]["gemini-9-pro"] == [
         tier(input=1, output=6, cache_read=0.2),
         tier(200_000, input=2, output=9, cache_read=0.4),
     ]
-    assert set(google.modes) == {"batch"}
+    assert set(google.modes) == {"batch", "priority"}
+    assert google.modes["priority"]["gemini-9-pro"] == [tier(input=3.6, output=21.6)]
 
 
 def test_differences_are_found_and_matches_are_quiet():
@@ -146,6 +147,7 @@ def test_differences_are_found_and_matches_are_quiet():
     assert not any(k[1] == "claude-opus-9" for k in got)
     # The table has no Gemini batch prices and no google mode_scales: listed, not guessed.
     assert ("new tier", "gemini-9-pro", "batch prices") in got
+    assert ("new tier", "gemini-9-pro", "priority prices") in got
     assert not any(k[1] == "gpt-9" and "fast" in k[2] and k[0] == "changed" for k in got)
 
 
@@ -159,7 +161,8 @@ def test_apply_writes_only_decided_changes():
     haiku = table["models"]["claude-haiku-9"]["periods"][0]["tiers"]
     assert haiku[1]["above"] == 100_000 and haiku[1]["output"] == 2.5
     left = {(k[0], k[2]) for k in findings(table) if k[0] in ("new tier", "changed")}
-    assert left == {("new tier", "batch prices")}  # a whole new mode is left for a person
+    # whole new modes are left for a person
+    assert left == {("new tier", "batch prices"), ("new tier", "priority prices")}
     assert {k[0] for k in findings(table)} == {"scale", "scheduled", "new model", "new tier"}
 
 
@@ -174,13 +177,14 @@ def test_command_line(tmp_path, capsys):
     assert cp.main([*argv, "--apply"]) == 1
     assert "Updated 2 model(s)" in capsys.readouterr().out
     assert json.loads(path.read_text())["as_of"] == "2026-12-03"
-    assert cp.main([*argv, "--provider", "google"]) == 1  # batch prices the table lacks
+    assert cp.main([*argv, "--provider", "google"]) == 1  # batch, priority prices it lacks
     table = json.loads(path.read_text())
     table["models"]["gemini-9-pro"]["periods"][0]["modes"] = {
         "batch": [
             tier(input=1, output=6, cache_read=0.2),
             tier(200_000, input=2, output=9, cache_read=0.4),
-        ]
+        ],
+        "priority": [tier(input=3.6, output=21.6)],
     }
     path.write_text(json.dumps(table), encoding="utf-8")
     assert cp.main([*argv, "--provider", "google"]) == 0  # only a new model: nothing to fix
