@@ -96,13 +96,48 @@ def bill(
     lines: dict[str, Line] = {}
     total = Line("total")
     for session in sessions:
-        for turn in session.turns:
-            turn = reprice(session, turn) if reprice else turn
+        for recorded in session.turns:
+            # Rows are keyed by what happened, so a re-priced request stays in its row.
+            key = key_of(session, recorded)
+            turn = reprice(session, recorded) if reprice else recorded
             cost = book.cost(turn.usage, turn.model, turn.timestamp)
-            key = key_of(session, turn)
             lines.setdefault(key, Line(key)).add(turn, cost)
             total.add(turn, cost)
     ordered = sorted(lines.values(), key=lambda line: (-line.cost.total, line.key))
     if group == "day":
         ordered.sort(key=lambda line: line.key)
     return ordered, total
+
+
+@dataclass
+class Comparison:
+    key: str
+    baseline: Line
+    scenario: Line
+
+    @property
+    def change(self) -> float:
+        return self.scenario.cost.total - self.baseline.cost.total
+
+    @property
+    def change_pct(self) -> float | None:
+        base = self.baseline.cost.total
+        return self.change / base * 100 if base else None
+
+
+def compare(
+    sessions: Iterable[Session],
+    book: PriceBook,
+    policy: Callable[[Session, Turn], Turn],
+    group: str = "session",
+) -> tuple[list[Comparison], Comparison]:
+    """Bill the recorded sessions and the same sessions under ``policy``, side by side."""
+    sessions = list(sessions)
+    base_lines, base_total = bill(sessions, book, group)
+    new_lines, new_total = bill(sessions, book, group, reprice=policy)
+    by_key = {line.key: line for line in new_lines}
+    rows = [Comparison(b.key, b, by_key.get(b.key, Line(b.key))) for b in base_lines]
+    rows.extend(
+        Comparison(k, Line(k), n) for k, n in by_key.items() if k not in {r.key for r in rows}
+    )
+    return rows, Comparison("total", base_total, new_total)

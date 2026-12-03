@@ -9,9 +9,10 @@ from collections.abc import Sequence
 from datetime import date
 
 from rebill import __version__
-from rebill.bill import GROUPS, Line, bill
+from rebill.bill import GROUPS, Comparison, Line, bill, compare
 from rebill.importers import Loaded, load_any
 from rebill.model import Session
+from rebill.policies import SCOPES, SwapModel
 from rebill.pricing import PriceBook
 
 
@@ -133,6 +134,93 @@ def cmd_bill(args: argparse.Namespace) -> int:
     return 0
 
 
+def _compare_table(rows: list[Comparison], total: Comparison, group: str) -> str:
+    def pct(row: Comparison) -> str:
+        p = row.change_pct
+        return "n/a" if p is None else f"{p:+.1f}%"
+
+    def cost(line: Line) -> str:
+        return _money(line.cost.total) + ("*" if line.unpriced_turns else "")
+
+    header = (group, "reqs", "recorded", "what-if", "change", "%")
+    table = [header]
+    for row in [*rows, total]:
+        key = row.key if len(row.key) <= 40 else row.key[:37] + "..."
+        sign = "+" if row.change >= 0 else "-"
+        table.append(
+            (
+                key,
+                str(row.baseline.turns),
+                cost(row.baseline),
+                cost(row.scenario),
+                f"{sign}{_money(abs(row.change))}",
+                pct(row),
+            )
+        )
+    widths = [max(len(r[i]) for r in table) for i in range(len(header))]
+
+    def fmt(r: Sequence[str]) -> str:
+        cells = [r[0].ljust(widths[0])] + [
+            c.rjust(w) for c, w in zip(r[1:], widths[1:], strict=True)
+        ]
+        return "  ".join(cells).rstrip()
+
+    rule = fmt(["-" * w for w in widths])
+    out = [fmt(table[0]), rule, *(fmt(r) for r in table[1:-1])]
+    if len(table) > 2:
+        out.append(rule)
+    out.append(fmt(table[-1]))
+    return "\n".join(out)
+
+
+def cmd_whatif(args: argparse.Namespace) -> int:
+    book = _book(args.prices)
+    if args.model not in book:
+        print(f"No price for {args.model!r}; add it with --prices FILE.", file=sys.stderr)
+        return 2
+    policy = SwapModel(
+        to=args.model, match=args.only_model, scope=args.scope, token_scale=args.token_scale
+    )
+    agents = tuple(args.agent) if args.agent else ("claude-code", "codex")
+    loaded = load_any(args.paths or None, agents=agents)
+    sessions = _filter(loaded.sessions, args.since)
+    if not sessions:
+        print("No sessions found.", file=sys.stderr)
+        return 1
+    rows, total = compare(sessions, book, policy, group=args.by)
+    if args.json:
+        doc = {
+            "group": args.by,
+            "policy": {
+                "swap_model": args.model,
+                "match": args.only_model,
+                "scope": args.scope,
+                "token_scale": args.token_scale,
+            },
+            "prices_as_of": book.as_of,
+            "rows": [
+                {"key": r.key, "recorded": r.baseline.to_dict(), "whatif": r.scenario.to_dict()}
+                for r in rows
+            ],
+            "total": {"recorded": total.baseline.to_dict(), "whatif": total.scenario.to_dict()},
+        }
+        json.dump(doc, sys.stdout, indent=2)
+        print()
+        return 0
+    shown = rows[: args.top] if args.top else rows
+    print(_compare_table(shown if args.by != "total" else [], total, args.by))
+    print()
+    moved = total.scenario.turns - sum(
+        1 for s in sessions for t in s.turns if not policy.applies(t)
+    )
+    print(f"Re-billed {moved} of {total.baseline.turns} request(s) as {args.model}", end="")
+    print(f" with tokens x{args.token_scale:g}." if args.token_scale != 1 else ".")
+    print("Same requests, same cache hits; only the price per token changes.")
+    if total.baseline.unpriced_turns or total.scenario.unpriced_turns:
+        print("* includes requests with no price, left out of that column.")
+    return 0
+
+
 def cmd_prices(args: argparse.Namespace) -> int:
     book = _book(args.prices)
     want = args.model
@@ -169,6 +257,22 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--top", type=int, help="show only the N most expensive rows")
     b.add_argument("--json", action="store_true", help="machine-readable output")
     b.set_defaults(func=cmd_bill)
+
+    w = sub.add_parser("whatif", help="what the same sessions would cost on another model")
+    w.add_argument("paths", nargs="*", help="transcript files or directories (default: local)")
+    w.add_argument("--model", required=True, help="bill matching requests as this model")
+    w.add_argument("--only-model", metavar="GLOB", help="only swap requests whose model matches")
+    w.add_argument("--scope", choices=SCOPES, default="all", help="main thread, subagents or all")
+    w.add_argument(
+        "--token-scale", type=float, default=1.0, help="multiply token counts (tokenizer change)"
+    )
+    w.add_argument("--by", choices=GROUPS, default="total", help="group rows by")
+    w.add_argument("--agent", action="append", choices=("claude-code", "codex"))
+    w.add_argument("--since", type=date.fromisoformat, help="only requests on/after YYYY-MM-DD")
+    w.add_argument("--prices", help="JSON price table merged over the bundled one")
+    w.add_argument("--top", type=int, help="show only the N most expensive rows")
+    w.add_argument("--json", action="store_true", help="machine-readable output")
+    w.set_defaults(func=cmd_whatif)
 
     pr = sub.add_parser("prices", help="show the price table")
     pr.add_argument("model", nargs="?", help="filter by model id substring")
