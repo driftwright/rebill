@@ -11,7 +11,8 @@ with the period in force today in ``src/rebill/data/prices.json``:
 * standard prices, including long-context tiers;
 * per-model mode prices the page lists (Anthropic and OpenAI fast, OpenAI
   ultrafast), and scheduled ultrafast list prices against a dated period;
-* batch and flex prices against the table's ``mode_scales``.
+* batch and flex prices against the table's ``mode_scales`` (Anthropic, OpenAI),
+  or against per-model batch and flex tiers (Gemini's Batch and Flex tabs).
 
 ``--apply`` writes changed prices for models already in the table and sets
 ``as_of``; new models, scheduled prices and scale mismatches are only listed,
@@ -248,6 +249,29 @@ def _row(rows: dict[str, list], prefix: str) -> list:
     return next((v for k, v in rows.items() if k.startswith(prefix)), [])
 
 
+GEMINI_MODES = ("batch", "flex")  # tabs read besides Standard; Priority isn't yet
+
+
+def _gemini_tiers(body: str) -> list[dict[str, Any]]:
+    """Tiers from one Markdoc pricing table: input, output and context-caching rows."""
+    rows: dict[str, list[tuple[int, float]]] = {}
+    for block in body.split("---"):
+        bullets = [b for b in re.split(r"\n\s*\* ", "\n" + block.strip()) if b.strip()]
+        if len(bullets) >= 3:
+            rows[bullets[0].strip().lower()] = _gemini_amounts(bullets[2])
+    inp, outp, cache = (_row(rows, k) for k in ("input price", "output price", "context caching"))
+    if not inp or not outp:
+        return []  # audio-only, image or live models: not token-priced the same way
+    tiers = []
+    for above, value in inp:
+        tier: dict[str, Any] = {"input": value, "output": dict(outp).get(above)}
+        if cache:
+            # "Same as Standard" on batch and flex tabs: the price is still printed below it.
+            tier["cache_read"] = dict(cache).get(above)
+        tiers.append(dict(tier, above=above))
+    return tiers
+
+
 def parse_google(text: str, source: str = PAGES["google"]) -> Published:
     out = Published(source)
     for section in re.split(r"\n## ", text)[1:]:
@@ -255,26 +279,16 @@ def parse_google(text: str, source: str = PAGES["google"]) -> Published:
         ids = re.findall(r"\[`([a-z0-9.\-]+)`\]", head)
         if not ids or not ids[0].startswith("gemini") or GEMINI_SKIP.search(ids[0]):
             continue
-        tab = re.search(r'\{% tab title="Standard" %\}(.*?)\{% /tab %\}', section, re.S)
-        body = tab.group(1) if tab else section.split("{% /table %}")[0]
-        rows: dict[str, list[tuple[int, float]]] = {}
-        for block in body.split("---"):
-            bullets = [b for b in re.split(r"\n\s*\* ", "\n" + block.strip()) if b.strip()]
-            if len(bullets) >= 3:
-                rows[bullets[0].strip().lower()] = _gemini_amounts(bullets[2])
-        inp, outp, cache = (
-            _row(rows, k) for k in ("input price", "output price", "context caching")
-        )
-        if not inp or not outp:
-            continue  # audio-only, image or live models: not token-priced the same way
-        tiers = []
-        for above, value in inp:
-            tier: dict[str, Any] = {"input": value, "output": dict(outp).get(above)}
-            if cache:
-                tier["cache_read"] = dict(cache).get(above)
-            tiers.append(dict(tier, above=above))
+        tabs = dict(re.findall(r'\{% tab title="([^"]+)" %\}(.*?)\{% /tab %\}', section, re.S))
+        standard = _gemini_tiers(tabs.get("Standard", section.split("{% /table %}")[0]))
+        if not standard:
+            continue
         for model in ids:
-            out.standard[model] = tiers
+            out.standard[model] = standard
+        for mode in GEMINI_MODES:
+            tiers = _gemini_tiers(tabs.get(mode.title(), ""))
+            for model in ids if tiers else ():
+                out.modes.setdefault(mode, {})[model] = tiers
     return out
 
 

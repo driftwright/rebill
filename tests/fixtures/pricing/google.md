@@ -48,7 +48,57 @@
 
   * Input price
   * Not available
+  * $1.00, prompts <= 200k tokens
+  $2.00, prompts > 200k tokens
+
+  ---
+
+  * Output price (including thinking tokens)
+  * Not available
+  * $6.00, prompts <= 200k tokens
+  $9.00, prompts > 200k
+
+  ---
+
+  * Context caching price
+  * Not available
+  * *Same as Standard*
+  $0.20, prompts <= 200k tokens
+  $0.40, prompts > 200k
+
+  {% /table %}
+  {% /tab %}
+  {% tab title="Flex" %}
+  {% table %}
+  * Feature
+  * Free Tier
+  * Paid Tier, per 1M tokens in USD
+
+  ---
+
+  * Input price
+  * Not available
   * $1.00
+
+  {% /table %}
+  {% /tab %}
+  {% tab title="Priority" %}
+  {% table %}
+  * Feature
+  * Free Tier
+  * Paid Tier, per 1M tokens in USD
+
+  ---
+
+  * Input price
+  * Not available
+  * $3.60
+
+  ---
+
+  * Output price
+  * Not available
+  * $21.60
 
   {% /table %}
   {% /tab %}
