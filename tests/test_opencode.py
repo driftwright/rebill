@@ -110,7 +110,7 @@ def test_cli_reads_a_database_path(v2_db, capsys):
     assert main(["bill", str(v2_db), "--by", "agent", "--json"]) == 0
     doc = json.loads(capsys.readouterr().out)
     assert doc["lines"][0]["key"] == "opencode"
-    assert doc["total"]["recorded_turns"] == 1
+    assert doc["total"]["recorded_requests"] == 1
 
 
 def test_default_paths_follow_xdg(tmp_path, monkeypatch):

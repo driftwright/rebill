@@ -83,7 +83,7 @@ def test_comparison_skips_recorded_requests_that_have_no_price(fixtures, tmp_pat
     path = str(fixtures / "claude_code" / "-home-dev-blog.jsonl")
     assert main(["bill", path, "--prices", str(prices), "--json"]) == 0
     total = json.loads(capsys.readouterr().out)["total"]
-    assert total["recorded_turns"] == 1
-    assert total["compared"] == {"turns": 0, "recorded": 0.0, "computed": 0.0}
+    assert total["recorded_requests"] == 1
+    assert total["compared"] == {"requests": 0, "recorded": 0.0, "computed": 0.0}
     assert main(["bill", path, "--prices", str(prices)]) == 0
     assert "on models with no price here" in capsys.readouterr().out

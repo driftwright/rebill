@@ -38,9 +38,9 @@ class Line:
             self.cost = self.cost + cost
         if turn.recorded_cost is not None:
             self.recorded_cost += turn.recorded_cost
-            self.recorded_turns += 1
+            self.recorded_turns += turn.requests
             if cost is not None:
-                self.compared_turns += 1
+                self.compared_turns += turn.requests
                 self.compared_recorded += turn.recorded_cost
                 self.cost_of_recorded += cost.total
 
@@ -48,7 +48,7 @@ class Line:
         u, c = self.usage, self.cost
         return {
             "key": self.key,
-            "turns": self.turns,
+            "requests": self.turns,
             "tokens": {
                 "input": u.input,
                 "output": u.output,
@@ -63,12 +63,12 @@ class Line:
                 "cache_write": c.cache_write,
                 "total": c.total,
             },
-            "unpriced_turns": self.unpriced_turns,
+            "unpriced_requests": self.unpriced_turns,
             "unpriced_models": sorted(self.unpriced_models),
             "recorded_cost": self.recorded_cost if self.recorded_turns else None,
-            "recorded_turns": self.recorded_turns,
+            "recorded_requests": self.recorded_turns,
             "compared": {
-                "turns": self.compared_turns,
+                "requests": self.compared_turns,
                 "recorded": self.compared_recorded,
                 "computed": self.cost_of_recorded,
             },

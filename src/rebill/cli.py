@@ -49,6 +49,16 @@ def _money(x: float) -> str:
     return f"${x:,.2f}" if x >= 0.01 or x == 0 else f"${x:.4f}"
 
 
+JSON_FORMAT = 1  # bump only for a breaking change to --json output; see docs/json.md
+
+
+def _emit_json(command: str, doc: dict) -> None:
+    """Print ``doc`` with the header every ``--json`` output starts with."""
+    head = {"format": JSON_FORMAT, "command": command, "rebill_version": __version__}
+    json.dump({**head, **doc}, sys.stdout, indent=2)
+    print()
+
+
 def token_count(text: str) -> int:
     """``150000``, ``150k`` or ``1.5m`` as a token count, for argparse."""
     try:
@@ -151,8 +161,7 @@ def cmd_bill(args: argparse.Namespace) -> int:
                 "warnings": loaded.warnings,
             },
         }
-        json.dump(doc, sys.stdout, indent=2)
-        print()
+        _emit_json("bill", doc)
         return 0
     if args.by != "total":
         print(_table(lines[: args.top] if args.top else lines, total, args.by))
@@ -272,8 +281,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
             "total": {"recorded": total.baseline.to_dict(), "whatif": total.scenario.to_dict()},
             "range": _range_doc(spread, settings),
         }
-        json.dump(doc, sys.stdout, indent=2)
-        print()
+        _emit_json("whatif", doc)
         return 0
     shown = rows[: args.top] if args.top else rows
     print(_compare_table(shown if args.by != "total" else [], total, args.by))
@@ -352,8 +360,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
                 for sc, line, n, spread in results
             ],
         }
-        json.dump(doc, sys.stdout, indent=2)
-        print()
+        _emit_json("compare", doc)
         return 0
     base_cost = recorded.cost.total
     cheapest = min(results, key=lambda r: r[1].cost.total)[0].name
@@ -553,8 +560,7 @@ def cmd_gate(args: argparse.Namespace) -> int:
                 ],
             },
         }
-        json.dump(doc, sys.stdout, indent=2)
-        print()
+        _emit_json("gate", doc)
     else:
         print("\n".join(_gate_lines(verdict, args.format == "markdown")))
         if shares is not None:
@@ -644,7 +650,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             out.append(
                 {
                     "model": mc.model,
-                    "turns": mc.turns,
+                    "requests": mc.turns,
                     "recorded": mc.recorded,
                     "computed": mc.computed,
                     "gap_pct": mc.gap_pct,
@@ -661,8 +667,7 @@ def cmd_check(args: argparse.Namespace) -> int:
                     ],
                 }
             )
-        json.dump({"prices_as_of": book.as_of, "models": out}, sys.stdout, indent=2)
-        print()
+        _emit_json("check", {"prices_as_of": book.as_of, "models": out})
         return 0
     if not checks:
         print("No requests with a recorded cost to check against.")
