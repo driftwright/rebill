@@ -31,3 +31,21 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
       - run: pytest
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install build twine
+      - run: python -m build
+      - run: twine check dist/*
+      - name: Install the wheel alone and run it outside the checkout
+        run: |
+          python -m venv /tmp/wheel
+          /tmp/wheel/bin/pip install dist/*.whl
+          cd /tmp
+          /tmp/wheel/bin/rebill --version
+          /tmp/wheel/bin/rebill bill "$GITHUB_WORKSPACE/tests/fixtures" --by total
+          /tmp/wheel/bin/python -c "import importlib.resources as r; assert r.files('rebill').joinpath('py.typed').is_file()"
