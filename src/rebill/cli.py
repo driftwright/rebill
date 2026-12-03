@@ -1,5 +1,5 @@
-"""Command line: ``rebill bill``, ``whatif``, ``compare``, ``report``, ``timeline``, ``check``
-and ``prices``."""
+"""Command line: ``rebill bill``, ``whatif``, ``compare``, ``report``, ``gate``, ``timeline``,
+``check`` and ``prices``."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from datetime import date
 from rebill import __version__
 from rebill.bill import GROUPS, Comparison, Line, bill, compare
 from rebill.calibrate import check, price_table
+from rebill.gate import METRICS, UNITS, gate
 from rebill.importers import AGENTS, Loaded, load_any
 from rebill.model import MODES, Session
 from rebill.policies import SCOPES
@@ -441,6 +442,102 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _gate_lines(v, markdown: bool) -> list[str]:
+    def side(name: str, sd) -> tuple[str, ...]:
+        each = _money(sd.value(v.metric))
+        return (name, str(sd.sessions), f"{sd.requests:,}", _money(sd.total), each)
+
+    pct = "n/a" if v.change_pct is None else f"{v.change_pct:+.1f}%"
+    spread = f"{v.interval[0]:+.1f}% to {v.interval[1]:+.1f}%" if v.interval else "n/a"
+    judged = ", judged on the low end of the interval" if v.confident else ""
+    rows = [side("before", v.before), side("after", v.after)]
+    head = ("", "sessions", "requests", "cost", f"{v.metric} per {v.unit}")
+    if markdown:
+        out = ["| " + " | ".join(head) + " |", "| --- | ---: | ---: | ---: | ---: |"]
+        out += ["| " + " | ".join(r) + " |" for r in rows]
+    else:
+        widths = [max(len(r[i]) for r in [head, *rows]) for i in range(len(head))]
+        out = [
+            "  ".join(
+                c.ljust(w) if i == 0 else c.rjust(w)
+                for i, (c, w) in enumerate(zip(r, widths, strict=True))
+            )
+            for r in [head, *rows]
+        ]
+    out += [
+        "",
+        f"Change in {v.metric} cost per {v.unit}: {pct} (90% interval {spread}); "
+        f"limit +{v.limit_pct:g}%{judged}.",
+    ]
+    return out
+
+
+def cmd_gate(args: argparse.Namespace) -> int:
+    book = _book(args.prices)
+    agents = tuple(args.agent) if args.agent else AGENTS
+    before = load_any([args.before], agents=agents).sessions
+    after = load_any([args.after], agents=agents).sessions
+    for name, found in (("before", before), ("after", after)):
+        if not found:
+            print(f"No sessions found in the {name} set ({getattr(args, name)}).", file=sys.stderr)
+            return 2
+    verdict = gate(
+        before,
+        after,
+        book,
+        limit_pct=args.max_increase,
+        metric=args.metric,
+        unit=args.per,
+        confident=args.confident,
+        min_sessions=args.min_sessions,
+    )
+    unpriced = verdict.before.unpriced + verdict.after.unpriced
+    if args.json:
+        doc = {
+            "metric": verdict.metric,
+            "unit": verdict.unit,
+            "limit_pct": verdict.limit_pct,
+            "change_pct": verdict.change_pct,
+            "interval_pct": list(verdict.interval) if verdict.interval else None,
+            "confident": verdict.confident,
+            "failed": verdict.failed,
+            "too_few_sessions": verdict.too_few,
+            "prices_as_of": book.as_of,
+            "sides": {
+                name: {
+                    "sessions": sd.sessions,
+                    "requests": sd.requests,
+                    "unpriced_requests": sd.unpriced,
+                    "cost": sd.total,
+                    "value": sd.value(verdict.metric),
+                }
+                for name, sd in (("before", verdict.before), ("after", verdict.after))
+            },
+        }
+        json.dump(doc, sys.stdout, indent=2)
+        print()
+    else:
+        print("\n".join(_gate_lines(verdict, args.format == "markdown")))
+    status, message = 0, f"PASS: within +{args.max_increase:g}%."
+    if unpriced and not args.allow_unpriced:
+        status = 2
+        message = (
+            f"CAN'T JUDGE: {unpriced} request(s) on models with no price would count as free."
+            " Add them with --prices FILE, or pass --allow-unpriced."
+        )
+    elif verdict.too_few:
+        status = 2
+        message = (
+            f"CAN'T JUDGE: fewer than {args.min_sessions} sessions on a side"
+            f" ({verdict.before.sessions} before, {verdict.after.sessions} after)."
+        )
+    elif verdict.failed:
+        status = 1
+        message = f"FAIL: cost per {args.per} rose past +{args.max_increase:g}%."
+    print(("\n" if not args.json else "") + message, file=sys.stderr if args.json else sys.stdout)
+    return status
+
+
 def cmd_timeline(args: argparse.Namespace) -> int:
     book = _book(args.prices)
     agents = tuple(args.agent) if args.agent else AGENTS
@@ -666,6 +763,27 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--since", type=date.fromisoformat, help="only requests on/after YYYY-MM-DD")
     rp.add_argument("--prices", help="JSON price table merged over the bundled one")
     rp.set_defaults(func=cmd_report)
+
+    g = sub.add_parser("gate", help="fail when cost per session rose between two transcript sets")
+    g.add_argument("before", help="transcripts from before the change (file or directory)")
+    g.add_argument("after", help="transcripts from after the change (file or directory)")
+    g.add_argument(
+        "--max-increase", type=float, default=10.0, metavar="PCT", help="limit in %% (default 10)"
+    )
+    g.add_argument("--metric", choices=METRICS, default="mean", help="default: mean")
+    g.add_argument("--per", choices=UNITS, default="session", help="cost per session or request")
+    g.add_argument(
+        "--confident",
+        action="store_true",
+        help="fail only when the low end of the 90%% interval passes the limit",
+    )
+    g.add_argument("--min-sessions", type=int, default=3, help="per side (default 3)")
+    g.add_argument("--allow-unpriced", action="store_true", help="judge even with unpriced models")
+    g.add_argument("--format", choices=("text", "markdown"), default="text")
+    g.add_argument("--agent", action="append", choices=AGENTS)
+    g.add_argument("--prices", help="JSON price table merged over the bundled one")
+    g.add_argument("--json", action="store_true", help="machine-readable output")
+    g.set_defaults(func=cmd_gate)
 
     t = sub.add_parser("timeline", help="cache hits and misses, request by request")
     t.add_argument("session", help="session id or a unique prefix of it")
