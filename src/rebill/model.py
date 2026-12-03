@@ -84,6 +84,9 @@ class Turn:
     ``recorded_cost`` is the cost the agent itself wrote down, when it did. It is
     kept next to the recomputed cost so the two can be compared, never mixed.
     ``sidechain`` marks requests made by a subagent rather than the main thread.
+    ``thread`` names the conversation the request belongs to inside its session
+    (``"main"`` or a subagent id); prompt caches are per thread, so cache timing
+    is always measured between requests of the same thread.
     """
 
     id: str
@@ -93,6 +96,7 @@ class Turn:
     provider: str | None = None
     sidechain: bool = False
     recorded_cost: float | None = None
+    thread: str = "main"
 
 
 @dataclass

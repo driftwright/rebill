@@ -46,7 +46,7 @@ def _time(ms: Any) -> datetime | None:
     return None
 
 
-def _turn(msg_id: str, data: Mapping[str, Any], sidechain: bool) -> Turn | None:
+def _turn(msg_id: str, data: Mapping[str, Any], sidechain: bool, thread: str) -> Turn | None:
     tokens = data.get("tokens")
     if not isinstance(tokens, Mapping):
         return None
@@ -74,6 +74,7 @@ def _turn(msg_id: str, data: Mapping[str, Any], sidechain: bool) -> Turn | None:
         provider=provider,
         sidechain=sidechain,
         recorded_cost=float(cost) if isinstance(cost, (int, float)) and cost > 0 else None,
+        thread=thread,
     )
 
 
@@ -170,7 +171,8 @@ def _collect(
         if not isinstance(data, Mapping) or data.get("role", "assistant") != "assistant":
             continue
         root = _root(session_id, parents)
-        turn = _turn(str(msg_id), data, sidechain=root != session_id)
+        child = root != session_id
+        turn = _turn(str(msg_id), data, sidechain=child, thread=session_id if child else "main")
         if turn is None:
             continue
         session = sessions.get(root)

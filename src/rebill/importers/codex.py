@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -104,10 +105,7 @@ def load_file(path: Path) -> Loaded:
             )
     if session.turns:
         # Turn ids were minted before session_meta may have renamed the session.
-        session.turns = [
-            Turn(f"{session.id}:{i}", t.model, t.usage, t.timestamp, t.provider)
-            for i, t in enumerate(session.turns, 1)
-        ]
+        session.turns = [replace(t, id=f"{session.id}:{i}") for i, t in enumerate(session.turns, 1)]
         result.sessions.append(session)
     return result
 

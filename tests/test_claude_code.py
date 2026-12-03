@@ -50,3 +50,9 @@ def test_default_paths_follow_claude_config_dir(tmp_path, monkeypatch):
     (tmp_path / "b").mkdir()
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", f"{tmp_path / 'a'},{tmp_path / 'b'}")
     assert claude_code.default_paths() == [tmp_path / "a" / "projects"]
+
+
+def test_threads_separate_main_and_each_subagent(fixtures):
+    loaded = claude_code.load([fixtures / "claude_code"])
+    shop = next(s for s in loaded.sessions if s.id == "7f3c2a10")
+    assert [t.thread for t in shop.turns] == ["main", "agent-b81e", "main"]

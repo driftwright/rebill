@@ -66,6 +66,7 @@ def test_v2_database(v2_db):
     assert m1.usage == Usage(input=1000, output=250, reasoning=50, cache_writes={"5m": 3000})
     assert m1.recorded_cost == 0.0205 and m1.provider == "anthropic"
     assert m2.sidechain and m2.recorded_cost is None
+    assert (m1.thread, m2.thread) == ("main", "child")
     assert loaded.malformed_lines == 1
 
 

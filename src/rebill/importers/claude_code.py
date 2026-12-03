@@ -99,14 +99,20 @@ def load(paths: Iterable[str | Path] | None = None) -> Loaded:
                 session.sources.append(str(path))
 
             cost = rec.get("costUSD")
+            sidechain = bool(rec.get("isSidechain")) or is_subagent_file
+            thread = "main"
+            if sidechain:
+                agent_id = rec.get("agentId")
+                thread = f"agent-{agent_id}" if agent_id else path.stem
             turn = Turn(
                 id=key,
                 model=model,
                 usage=_usage(msg["usage"]),
                 timestamp=parse_time(rec.get("timestamp")),
                 provider="anthropic",
-                sidechain=bool(rec.get("isSidechain")) or is_subagent_file,
+                sidechain=sidechain,
                 recorded_cost=float(cost) if isinstance(cost, (int, float)) else None,
+                thread=thread,
             )
             seen = turns[session_id].get(key)
             if seen is None:
@@ -123,6 +129,7 @@ def load(paths: Iterable[str | Path] | None = None) -> Loaded:
                 recorded_cost=seen.recorded_cost
                 if seen.recorded_cost is not None
                 else turn.recorded_cost,
+                thread=seen.thread,
             )
 
     for session_id, session in sessions.items():
