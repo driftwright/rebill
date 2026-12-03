@@ -10,7 +10,7 @@ from datetime import date
 
 from rebill import __version__
 from rebill.bill import GROUPS, Comparison, Line, bill, compare
-from rebill.importers import Loaded, load_any
+from rebill.importers import AGENTS, Loaded, load_any
 from rebill.model import Session
 from rebill.policies import SCOPES, SwapModel
 from rebill.pricing import PriceBook
@@ -81,13 +81,18 @@ def _footer(total: Line, loaded: Loaded, book: PriceBook) -> list[str]:
             f"* {total.unpriced_turns} request(s) on models with no price, not included: {models}."
             " Add them with --prices FILE."
         )
-    if total.recorded_turns:
-        ours = total.cost_of_recorded
-        gap = (ours - total.recorded_cost) / total.recorded_cost * 100 if total.recorded_cost else 0
+    if total.compared_turns:
+        theirs, ours = total.compared_recorded, total.cost_of_recorded
+        gap = (ours - theirs) / theirs * 100 if theirs else 0
         notes.append(
-            f"The agent recorded {_money(total.recorded_cost)} for {total.recorded_turns}"
-            f" request(s) itself; these prices give {_money(ours)} for the same requests"
-            f" ({gap:+.1f}%)."
+            f"The agent recorded {_money(theirs)} for {total.compared_turns} priced"
+            f" request(s); these prices give {_money(ours)} for the same requests ({gap:+.1f}%)."
+        )
+    if total.recorded_turns > total.compared_turns:
+        left = total.recorded_turns - total.compared_turns
+        notes.append(
+            f"The agent recorded {_money(total.recorded_cost - total.compared_recorded)}"
+            f" for {left} request(s) on models with no price here."
         )
     if loaded.duplicate_records:
         notes.append(f"Merged {loaded.duplicate_records} repeated usage record(s).")
@@ -100,7 +105,7 @@ def _footer(total: Line, loaded: Loaded, book: PriceBook) -> list[str]:
 
 def cmd_bill(args: argparse.Namespace) -> int:
     book = _book(args.prices)
-    agents = tuple(args.agent) if args.agent else ("claude-code", "codex")
+    agents = tuple(args.agent) if args.agent else AGENTS
     loaded = load_any(args.paths or None, agents=agents)
     sessions = _filter(loaded.sessions, args.since)
     if not sessions:
@@ -181,7 +186,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     policy = SwapModel(
         to=args.model, match=args.only_model, scope=args.scope, token_scale=args.token_scale
     )
-    agents = tuple(args.agent) if args.agent else ("claude-code", "codex")
+    agents = tuple(args.agent) if args.agent else AGENTS
     loaded = load_any(args.paths or None, agents=agents)
     sessions = _filter(loaded.sessions, args.since)
     if not sessions:
@@ -251,7 +256,7 @@ def build_parser() -> argparse.ArgumentParser:
     b = sub.add_parser("bill", help="price sessions at list prices")
     b.add_argument("paths", nargs="*", help="transcript files or directories (default: local)")
     b.add_argument("--by", choices=GROUPS, default="session", help="group rows by")
-    b.add_argument("--agent", action="append", choices=("claude-code", "codex"))
+    b.add_argument("--agent", action="append", choices=AGENTS)
     b.add_argument("--since", type=date.fromisoformat, help="only requests on/after YYYY-MM-DD")
     b.add_argument("--prices", help="JSON price table merged over the bundled one")
     b.add_argument("--top", type=int, help="show only the N most expensive rows")
@@ -267,7 +272,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--token-scale", type=float, default=1.0, help="multiply token counts (tokenizer change)"
     )
     w.add_argument("--by", choices=GROUPS, default="total", help="group rows by")
-    w.add_argument("--agent", action="append", choices=("claude-code", "codex"))
+    w.add_argument("--agent", action="append", choices=AGENTS)
     w.add_argument("--since", type=date.fromisoformat, help="only requests on/after YYYY-MM-DD")
     w.add_argument("--prices", help="JSON price table merged over the bundled one")
     w.add_argument("--top", type=int, help="show only the N most expensive rows")

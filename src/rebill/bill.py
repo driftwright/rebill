@@ -23,6 +23,9 @@ class Line:
     unpriced_models: set[str] = field(default_factory=set)
     recorded_cost: float = 0.0
     recorded_turns: int = 0
+    # The same requests on both sides: recorded by the agent and priced here.
+    compared_turns: int = 0
+    compared_recorded: float = 0.0
     cost_of_recorded: float = 0.0
 
     def add(self, turn: Turn, cost: Cost | None) -> None:
@@ -37,6 +40,8 @@ class Line:
             self.recorded_cost += turn.recorded_cost
             self.recorded_turns += 1
             if cost is not None:
+                self.compared_turns += 1
+                self.compared_recorded += turn.recorded_cost
                 self.cost_of_recorded += cost.total
 
     def to_dict(self) -> dict:
@@ -62,7 +67,11 @@ class Line:
             "unpriced_models": sorted(self.unpriced_models),
             "recorded_cost": self.recorded_cost if self.recorded_turns else None,
             "recorded_turns": self.recorded_turns,
-            "computed_cost_of_recorded": self.cost_of_recorded if self.recorded_turns else None,
+            "compared": {
+                "turns": self.compared_turns,
+                "recorded": self.compared_recorded,
+                "computed": self.cost_of_recorded,
+            },
             "notes": list(c.notes),
         }
 

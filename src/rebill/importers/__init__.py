@@ -41,19 +41,34 @@ def detect(path) -> str | None:
     return None
 
 
-def load_any(paths=None, agents: tuple[str, ...] = ("claude-code", "codex")) -> Loaded:
+AGENTS = ("claude-code", "codex", "opencode")
+
+
+def _is_opencode(path) -> bool:
+    from pathlib import Path
+
+    path = Path(path).expanduser()
+    if path.is_file():
+        return path.suffix == ".db"
+    return (path / "opencode.db").is_file() or (path / "storage" / "message").is_dir()
+
+
+def load_any(paths=None, agents: tuple[str, ...] = AGENTS) -> Loaded:
     """Load every supported transcript under ``paths`` (default: each agent's local store)."""
-    from rebill.importers import claude_code, codex
+    from rebill.importers import claude_code, codex, opencode
     from rebill.importers._common import iter_jsonl_files
 
-    readers = {"claude-code": claude_code, "codex": codex}
+    readers = {"claude-code": claude_code, "codex": codex, "opencode": opencode}
     result = Loaded()
     if paths is None:
         for name in agents:
             result.extend(readers[name].load())
         return result
+    paths = list(paths)
     buckets: dict[str, list] = {name: [] for name in agents}
-    for path in iter_jsonl_files(paths):
+    if "opencode" in buckets:
+        buckets["opencode"] = [p for p in paths if _is_opencode(p)]
+    for path in iter_jsonl_files(p for p in paths if not _is_opencode(p)):
         kind = detect(path)
         if kind in buckets:
             buckets[kind].append(path)

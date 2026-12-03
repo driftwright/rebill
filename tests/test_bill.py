@@ -73,3 +73,15 @@ def test_cli_since_filters_requests(fixtures, capsys):
 
 def test_cli_reports_no_sessions(tmp_path, capsys):
     assert main(["bill", str(tmp_path)]) == 1
+
+
+def test_comparison_skips_recorded_requests_that_have_no_price(fixtures, tmp_path, capsys):
+    prices = tmp_path / "p.json"
+    prices.write_text(json.dumps({"aliases": {"claude-sonnet-4": "missing"}}))
+    path = str(fixtures / "claude_code" / "-home-dev-blog.jsonl")
+    assert main(["bill", path, "--prices", str(prices), "--json"]) == 0
+    total = json.loads(capsys.readouterr().out)["total"]
+    assert total["recorded_turns"] == 1
+    assert total["compared"] == {"turns": 0, "recorded": 0.0, "computed": 0.0}
+    assert main(["bill", path, "--prices", str(prices)]) == 0
+    assert "on models with no price here" in capsys.readouterr().out

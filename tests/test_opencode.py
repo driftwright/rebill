@@ -1,0 +1,119 @@
+import json
+import sqlite3
+
+import pytest
+
+from rebill import Usage
+from rebill.bill import bill
+from rebill.cli import main
+from rebill.importers import load_any, opencode
+from rebill.pricing import PriceBook
+
+
+def _msg(model, inp, out, reasoning=0, read=0, write=0, cost=0.0, created=1_795_562_220_494):
+    return json.dumps(
+        {
+            "time": {"created": created},
+            "model": {"id": model, "providerID": "anthropic"},
+            "cost": cost,
+            "tokens": {
+                "input": inp,
+                "output": out,
+                "reasoning": reasoning,
+                "cache": {"read": read, "write": write},
+            },
+        }
+    )
+
+
+@pytest.fixture
+def v2_db(tmp_path):
+    path = tmp_path / "opencode.db"
+    con = sqlite3.connect(path)
+    con.executescript(
+        """
+        create table session_v2 (id text primary key, parent_id text, directory text);
+        create table session_message (id text primary key, session_id text, type text,
+                                      seq integer, data text);
+        insert into session_v2 values ('root', null, '/home/dev/app'), ('child', 'root', '/x');
+        """
+    )
+    rows = [
+        ("m1", "root", "assistant", 1, _msg("claude-sonnet-4-6", 1000, 200, 50, 0, 3000, 0.0205)),
+        ("u1", "root", "user", 2, json.dumps({"text": "hi"})),
+        (
+            "m2",
+            "child",
+            "assistant",
+            3,
+            _msg("claude-haiku-4-5", 500, 100, created=1_795_562_230_000),
+        ),
+        ("m3", "root", "assistant", 4, _msg("claude-sonnet-4-6", 0, 0)),
+        ("m4", "root", "assistant", 5, "{not json"),
+    ]
+    con.executemany("insert into session_message values (?,?,?,?,?)", rows)
+    con.commit()
+    con.close()
+    return path
+
+
+def test_v2_database(v2_db):
+    loaded = opencode.load([v2_db])
+    (session,) = loaded.sessions
+    assert session.id == "root" and session.cwd == "/home/dev/app"
+    assert [t.id for t in session.turns] == ["m1", "m2"]
+    m1, m2 = session.turns
+    assert m1.usage == Usage(input=1000, output=250, reasoning=50, cache_writes={"5m": 3000})
+    assert m1.recorded_cost == 0.0205 and m1.provider == "anthropic"
+    assert m2.sidechain and m2.recorded_cost is None
+    assert loaded.malformed_lines == 1
+
+
+def test_recorded_cost_matches_list_price(v2_db):
+    _, total = bill(opencode.load([v2_db]).sessions, PriceBook.default())
+    # 1000*3 + 250*15 + 3000*3.75 = 18,000 micro-dollars... per million tokens:
+    assert total.cost_of_recorded == pytest.approx((1000 * 3 + 250 * 15 + 3000 * 3.75) / 1e6)
+
+
+def test_legacy_message_table(tmp_path):
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)
+    con.execute("create table message (id text, session_id text, data text)")
+    data = json.loads(_msg("gpt-5", 10, 5))
+    data.pop("model")
+    data.update(role="assistant", modelID="gpt-5", providerID="openai")
+    con.execute("insert into message values ('a', 's', ?)", (json.dumps(data),))
+    con.execute("insert into message values ('b', 's', ?)", (json.dumps({"role": "user"}),))
+    con.commit()
+    con.close()
+    (session,) = opencode.load([path]).sessions
+    assert [(t.model, t.provider) for t in session.turns] == [("gpt-5", "openai")]
+
+
+def test_json_file_storage(tmp_path):
+    storage = tmp_path / "storage"
+    (storage / "message" / "ses_1").mkdir(parents=True)
+    (storage / "session" / "proj").mkdir(parents=True)
+    (storage / "session" / "proj" / "ses_1.json").write_text(
+        json.dumps({"id": "ses_1", "directory": "/srv/api"})
+    )
+    data = json.loads(_msg("claude-opus-4-5", 7, 3))
+    data["role"] = "assistant"
+    (storage / "message" / "ses_1" / "msg_a.json").write_text(json.dumps(data))
+    loaded = load_any([tmp_path], agents=("opencode",))
+    (session,) = loaded.sessions
+    assert session.cwd == "/srv/api" and session.turns[0].id == "msg_a"
+
+
+def test_cli_reads_a_database_path(v2_db, capsys):
+    assert main(["bill", str(v2_db), "--by", "agent", "--json"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["lines"][0]["key"] == "opencode"
+    assert doc["total"]["recorded_turns"] == 1
+
+
+def test_default_paths_follow_xdg(tmp_path, monkeypatch):
+    (tmp_path / "opencode").mkdir()
+    (tmp_path / "opencode" / "opencode.db").write_bytes(b"")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    assert opencode.default_paths() == [tmp_path / "opencode" / "opencode.db"]

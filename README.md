@@ -10,7 +10,8 @@ output. You answer that from your own history instead of a guess, and every
 number traces back to a request in a transcript and a dated line in a price
 table.
 
-Status: early development. Billing and model swaps work today; cache, compaction
+Status: early development. Billing and model swaps work today for Claude Code,
+Codex CLI and OpenCode; cache, compaction
 and tool-output policies are next. See [ROADMAP.md](ROADMAP.md).
 
 ## Install
@@ -40,8 +41,9 @@ Merged 1,204 repeated usage record(s).
 List prices as of 2026-12-03; cache writes priced per lifetime.
 ```
 
-With no paths, `rebill` reads `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`) and
-`~/.codex/sessions` (or `$CODEX_HOME`). Pass files or directories to read
+With no paths, `rebill` reads `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`),
+`~/.codex/sessions` (or `$CODEX_HOME`) and OpenCode's
+`~/.local/share/opencode/opencode.db` (or under `$XDG_DATA_HOME`). Pass files or directories to read
 something else; the format is detected per file. Group with `--by
 session|model|day|agent|total`, filter with `--since YYYY-MM-DD`, and add
 `--json` for scripts.

@@ -19,11 +19,12 @@ CLI usable at every step. Order is the current plan, not a promise.
 - [x] **M6 `rebill whatif --model`.** Model swap with glob and main/subagent scope,
   tokenizer scale factor.
 
+- [x] **M7 OpenCode reader.** SQLite store (v2 `session_message`, legacy `message`)
+  and the older JSON file storage; child sessions folded in as sidechains; the
+  recorded per-message cost is compared with recomputed cost.
+
 ## Next
 
-- [ ] **M7 OpenCode reader.** Read the SQLite store (v2 `session_message` and legacy
-  `message` tables). OpenCode records cost per message, which gives a second
-  calibration source.
 - [ ] **M8 Calibration report.** `rebill check`: per model, recomputed vs recorded
   cost, with the requests that disagree most, so a stale or wrong price shows up
   before it skews a what-if.
