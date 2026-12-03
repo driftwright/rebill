@@ -1,0 +1,178 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from rebill import Usage
+from rebill.bill import bill
+from rebill.importers import detect, load_any, sdk_log
+from rebill.pricing import PriceBook
+from rebill.record import entry, provider_of, record, recording
+
+
+class Model:
+    """Stands in for a pydantic SDK object."""
+
+    def __init__(self, **data):
+        self._data = data
+        for k, v in data.items():
+            setattr(self, k, v)
+
+    def model_dump(self):
+        return {k: v.model_dump() if isinstance(v, Model) else v for k, v in self._data.items()}
+
+
+ANTHROPIC = Model(
+    id="msg_1",
+    model="claude-opus-5-5",
+    usage=Model(
+        input_tokens=20,
+        output_tokens=1_000,
+        cache_read_input_tokens=50_000,
+        cache_creation_input_tokens=4_000,
+        cache_creation=Model(ephemeral_5m_input_tokens=0, ephemeral_1h_input_tokens=4_000),
+        service_tier="standard",
+        inference_geo="us",
+        speed="fast",
+    ),
+)
+OPENAI = SimpleNamespace(
+    id="resp_1",
+    model="gpt-6.2-sol",
+    service_tier="priority",
+    usage={
+        "input_tokens": 12_000,
+        "input_tokens_details": {
+            "cached_tokens": 4_000,
+            "cache_write_tokens": 7_000,
+            "cache_write_tokens_details": {"ttl_30m_tokens": 3_000, "ttl_12h_tokens": 4_000},
+        },
+        "output_tokens": 500,
+        "output_tokens_details": {"reasoning_tokens": 200},
+        "total_tokens": 12_500,
+    },
+)
+CHAT = SimpleNamespace(
+    id="chatcmpl-1",
+    model="gpt-5",
+    usage={
+        "prompt_tokens": 3_000,
+        "prompt_tokens_details": {"cached_tokens": 1_024},
+        "completion_tokens": 100,
+    },
+)
+GOOGLE = SimpleNamespace(
+    response_id="g-1",
+    model_version="gemini-3-flash-preview",
+    usage_metadata={
+        "prompt_token_count": 9_000,
+        "cached_content_token_count": 6_000,
+        "candidates_token_count": 300,
+        "thoughts_token_count": 120,
+        "total_token_count": 9_420,
+    },
+)
+
+
+def test_provider_is_recognised_from_the_usage_shape():
+    assert provider_of(ANTHROPIC.usage.model_dump()) == "anthropic"
+    assert provider_of(OPENAI.usage) == "openai"
+    assert provider_of(CHAT.usage) == "openai"
+    assert provider_of(GOOGLE.usage_metadata) == "google"
+
+
+def test_entry_keeps_counts_and_ids_but_no_content():
+    line = entry(ANTHROPIC, session="triage")
+    assert line["provider"] == "anthropic" and line["id"] == "msg_1"
+    assert line["usage"]["cache_creation"]["ephemeral_1h_input_tokens"] == 4_000
+    assert set(line) == {
+        "rebill_log",
+        "ts",
+        "provider",
+        "model",
+        "id",
+        "session",
+        "thread",
+        "service_tier",
+        "usage",
+    }
+    assert entry(SimpleNamespace(model="x", usage=None)) is None
+
+
+def _load(tmp_path):
+    log = tmp_path / "requests.jsonl"
+    for response in (ANTHROPIC, OPENAI, CHAT, GOOGLE, ANTHROPIC):
+        record(response, path=log, session="triage")
+    return log, sdk_log.load([log])
+
+
+def test_each_provider_is_split_into_disjoint_buckets(tmp_path):
+    _, loaded = _load(tmp_path)
+    (session,) = loaded.sessions
+    by_id = {t.id: t for t in session.turns}
+    assert loaded.duplicate_records == 1
+    a = by_id["msg_1"]
+    assert a.usage == Usage(input=20, output=1_000, cache_read=50_000, cache_writes={"1h": 4_000})
+    assert (a.mode, a.geo, a.provider) == ("fast", "us", "anthropic")
+    o = by_id["resp_1"]
+    assert o.usage == Usage(
+        input=1_000,
+        cache_read=4_000,
+        cache_writes={"30m": 3_000, "12h": 4_000},
+        output=500,
+        reasoning=200,
+    )
+    assert o.mode == "fast"  # OpenAI reports the tier it served; "priority" is Fast
+    assert by_id["chatcmpl-1"].usage == Usage(input=1_976, cache_read=1_024, output=100)
+    g = by_id["g-1"]
+    assert g.usage == Usage(input=3_000, cache_read=6_000, output=420, reasoning=120)
+
+
+def test_recording_wraps_create_calls(tmp_path):
+    log = tmp_path / "wrapped.jsonl"
+    client = SimpleNamespace(
+        messages=SimpleNamespace(create=lambda **kw: ANTHROPIC),
+        api_key="secret",
+    )
+    wrapped = recording(client, path=log, session="s", thread="agent-1")
+    assert wrapped.messages.create(model="claude-opus-5-5") is ANTHROPIC
+    assert wrapped.api_key == "secret"
+    (line,) = [json.loads(x) for x in log.read_text().splitlines()]
+    assert (line["session"], line["thread"]) == ("s", "agent-1")
+    (session,) = sdk_log.load([log]).sessions
+    assert session.turns[0].sidechain
+
+
+def test_log_is_detected_and_priced(tmp_path):
+    log, _ = _load(tmp_path)
+    assert detect(log) == "sdk"
+    loaded = load_any([log])
+    _, total = bill(loaded.sessions, PriceBook.default(), group="total")
+    assert total.unpriced_turns == 0
+    # Opus 5.5 fast output at $40/MTok, x1.1 for US-only inference.
+    assert total.cost.output > 1_000 * 40 * 1.1 / 1e6
+
+
+def test_rebill_log_env_and_default_dir(tmp_path, monkeypatch):
+    target = tmp_path / "env.jsonl"
+    monkeypatch.setenv("REBILL_LOG", str(target))
+    record(CHAT)
+    assert target.is_file()
+    monkeypatch.delenv("REBILL_LOG")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    record(CHAT)
+    assert list((tmp_path / ".rebill" / "requests").glob("*.jsonl"))
+    assert sdk_log.default_paths() == [tmp_path / ".rebill" / "requests"]
+
+
+def test_unknown_usage_is_skipped_with_a_warning(tmp_path):
+    log = tmp_path / "odd.jsonl"
+    log.write_text(json.dumps({"rebill_log": 1, "usage": {"tokens": 5}}) + "\n")
+    loaded = sdk_log.load([log])
+    assert loaded.sessions == [] and "skipped" in loaded.warnings[0]
+
+
+@pytest.mark.parametrize("value", [None, 3])
+def test_plain_values_pass_through(value, tmp_path):
+    assert record(value, path=tmp_path / "x.jsonl") == value

@@ -34,6 +34,8 @@ def detect(path) -> str | None:
             break
         if rec is None:
             continue
+        if "rebill_log" in rec:
+            return "sdk"
         if rec.get("type") in ("session_meta", "turn_context", "event_msg", "response_item"):
             return "codex"
         if (
@@ -49,7 +51,7 @@ def detect(path) -> str | None:
     return None
 
 
-AGENTS = ("claude-code", "codex", "opencode", "gemini-cli", "copilot-cli")
+AGENTS = ("claude-code", "codex", "opencode", "gemini-cli", "copilot-cli", "sdk")
 
 
 def _is_opencode(path) -> bool:
@@ -65,7 +67,7 @@ def load_any(paths=None, agents: tuple[str, ...] = AGENTS) -> Loaded:
     """Load every supported transcript under ``paths`` (default: each agent's local store)."""
     from pathlib import Path
 
-    from rebill.importers import claude_code, codex, copilot_cli, gemini_cli, opencode
+    from rebill.importers import claude_code, codex, copilot_cli, gemini_cli, opencode, sdk_log
     from rebill.importers._common import iter_jsonl_files
 
     readers = {
@@ -74,6 +76,7 @@ def load_any(paths=None, agents: tuple[str, ...] = AGENTS) -> Loaded:
         "opencode": opencode,
         "gemini-cli": gemini_cli,
         "copilot-cli": copilot_cli,
+        "sdk": sdk_log,
     }
     result = Loaded()
     if paths is None:
