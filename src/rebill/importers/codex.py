@@ -8,10 +8,14 @@ an unchanged total, so a frame is only counted when the running total moved.
 OpenAI's ``input_tokens`` already includes ``cached_input_tokens``; we split it so
 uncached input and cache reads stay disjoint. Whether ``output_tokens`` includes
 ``reasoning_output_tokens`` is decided per frame from ``total_tokens``.
+
+Tool outputs (``function_call_output`` and friends in ``response_item`` lines) are
+sized and attached to the next request, which is the one that carried them in.
 """
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
@@ -19,7 +23,14 @@ from pathlib import Path
 from typing import Any
 
 from rebill.importers import Loaded
-from rebill.importers._common import as_int, iter_jsonl_files, parse_time, read_jsonl
+from rebill.importers._common import (
+    as_int,
+    estimate_tokens,
+    iter_jsonl_files,
+    parse_time,
+    read_jsonl,
+    text_of,
+)
 from rebill.model import Session, Turn, Usage
 
 AGENT = "codex"
@@ -51,6 +62,25 @@ def _usage(c: Mapping[str, int]) -> Usage:
     )
 
 
+_TOOL_OUTPUTS = ("function_call_output", "custom_tool_call_output", "local_shell_call_output")
+
+
+def _tool_output_text(payload: Mapping[str, Any]) -> str:
+    """The text a tool returned. Older rollouts JSON-encode ``{"output": ..., "metadata": ...}``."""
+    output = payload.get("output")
+    if isinstance(output, str):
+        try:
+            decoded = json.loads(output)
+        except json.JSONDecodeError:
+            return output
+        if isinstance(decoded, dict) and isinstance(decoded.get("output"), str):
+            return decoded["output"]
+        return output
+    if isinstance(output, Mapping) and isinstance(output.get("content"), (str, list)):
+        return text_of(output["content"])
+    return text_of(output)
+
+
 def _delta(now: Mapping[str, int], before: Mapping[str, int] | None) -> dict[str, int]:
     before = before or {}
     return {k: max(now[k] - before.get(k, 0), 0) for k in now}
@@ -62,6 +92,7 @@ def load_file(path: Path) -> Loaded:
     model = "unknown"
     provider = "openai"
     previous_total: dict[str, int] | None = None
+    pending: list[int] = []  # tool outputs since the last request; they go into the next one
 
     for _, rec in read_jsonl(path):
         if rec is None:
@@ -75,6 +106,8 @@ def load_file(path: Path) -> Loaded:
             session.cwd = meta.get("cwd") or session.cwd
             provider = meta.get("model_provider") or provider
             model = meta.get("model") or model
+        elif kind == "response_item" and payload.get("type") in _TOOL_OUTPUTS:
+            pending.append(estimate_tokens(_tool_output_text(payload)))
         elif kind == "turn_context":
             model = payload.get("model") or model
             session.cwd = session.cwd or payload.get("cwd")
@@ -101,8 +134,10 @@ def load_file(path: Path) -> Loaded:
                     usage=_usage(counts),
                     timestamp=parse_time(rec.get("timestamp")),
                     provider=provider,
+                    tool_results=tuple(pending),
                 )
             )
+            pending = []
     if session.turns:
         # Turn ids were minted before session_meta may have renamed the session.
         session.turns = [replace(t, id=f"{session.id}:{i}") for i, t in enumerate(session.turns, 1)]

@@ -38,3 +38,17 @@ def test_default_paths_follow_codex_home(tmp_path, monkeypatch):
     (tmp_path / "sessions").mkdir()
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     assert codex.default_paths() == [tmp_path / "sessions"]
+
+
+def test_tool_outputs_are_attached_to_the_next_request(fixtures):
+    _, s = _session(fixtures, "019abc00-1111-7000-8000-000000000001")
+    # The JSON-wrapped shell output is sized by its inner text (2000 chars), not the wrapper.
+    assert [t.tool_results for t in s.turns] == [(), (500, 11), ()]
+
+
+def test_tool_output_text_shapes():
+    assert codex._tool_output_text({"output": "plain"}) == "plain"
+    assert codex._tool_output_text({"output": '{"output": "in", "metadata": {}}'}) == "in"
+    assert codex._tool_output_text({"output": "[1, 2]"}) == "[1, 2]"
+    assert codex._tool_output_text({"output": [{"type": "input_text", "text": "a"}]}) == "a"
+    assert codex._tool_output_text({"output": {"content": "c"}}) == "c"
