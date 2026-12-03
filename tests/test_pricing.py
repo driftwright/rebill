@@ -209,3 +209,16 @@ def test_modes_cannot_redefine_standard():
     }
     with pytest.raises(ValueError, match="standard prices go in tiers"):
         PriceBook.from_dict(doc)
+
+
+def test_pro_models_have_no_cache_discount_and_their_own_long_tier():
+    book = PriceBook.default()
+    for dated in ("o3-pro-2025-06-10", "openai/gpt-5.5-pro", "gpt-5-pro"):
+        assert dated in book
+    # No cached-input price is published for pro models, so cached tokens bill as input.
+    cost = book.cost(Usage(input=1_000_000, cache_read=1_000_000), "gpt-5.2-pro")
+    assert cost.input == pytest.approx(21) and cost.cache_read == pytest.approx(21)
+    long = book.cost(Usage(input=300_000, output=1_000_000), "gpt-5.4-pro")
+    assert long.output == pytest.approx(270)
+    assert book.cost(Usage(output=1_000_000), "gpt-5-pro").output == pytest.approx(120)
+    assert book.cost(Usage(output=1_000_000), "gpt-5").output == pytest.approx(10)

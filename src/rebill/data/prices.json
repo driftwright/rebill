@@ -2,7 +2,7 @@
  "schema": 1,
  "as_of": "2026-12-03",
  "unit": "USD per million tokens",
- "notes": "Standard (global) list prices per model (Gemini: paid tier, text input; implicit cache reads, no write charge), with per-model tiers for modes priced on their own (fast, ultrafast). Batch and flex are mode_scales on standard prices; geo_scales add where-inference-ran multipliers. Override with --prices.",
+ "notes": "Standard (global) list prices per model (Gemini: paid tier, text input; implicit cache reads, no write charge), with per-model tiers for modes priced on their own (fast, ultrafast). Batch and flex are mode_scales on standard prices; geo_scales add where-inference-ran multipliers. A model with no published cached-input price (OpenAI's pro models) bills cached tokens as input. Override with --prices.",
  "aliases": {
   "gpt-5-codex": "gpt-5",
   "gpt-5.1-codex": "gpt-5.1",
@@ -958,6 +958,22 @@
     }
    ]
   },
+  "gpt-5-pro": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 15,
+       "output": 120
+      }
+     ]
+    }
+   ]
+  },
   "gpt-5.1": {
    "provider": "openai",
    "source": "https://platform.openai.com/docs/pricing",
@@ -1009,6 +1025,22 @@
        }
       ]
      }
+    }
+   ]
+  },
+  "gpt-5.2-pro": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 21,
+       "output": 168
+      }
+     ]
     }
    ]
   },
@@ -1106,6 +1138,27 @@
     }
    ]
   },
+  "gpt-5.4-pro": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 30,
+       "output": 180
+      },
+      {
+       "above": 272000,
+       "input": 60,
+       "output": 270
+      }
+     ]
+    }
+   ]
+  },
   "gpt-5.5": {
    "provider": "openai",
    "source": "https://platform.openai.com/docs/pricing",
@@ -1136,6 +1189,27 @@
        }
       ]
      }
+    }
+   ]
+  },
+  "gpt-5.5-pro": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 30,
+       "output": 180
+      },
+      {
+       "above": 272000,
+       "input": 60,
+       "output": 270
+      }
+     ]
     }
    ]
   },
@@ -1943,6 +2017,22 @@
        }
       ]
      }
+    }
+   ]
+  },
+  "o3-pro": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 20,
+       "output": 80
+      }
+     ]
     }
    ]
   }
