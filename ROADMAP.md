@@ -77,3 +77,18 @@ CLI usable at every step. Order is the current plan, not a promise.
   Prepared: single-sourced version, `py.typed`, a CI job that builds and
   smoke-tests the wheel, `--json` format 1 documented in docs/json.md and pinned
   by tests, CHANGELOG.md and RELEASING.md. Left: tagging and uploading.
+
+## Open questions
+
+- **Gemini service tiers in SDK logs.** The price table has Gemini batch and
+  flex prices, but `rebill.record` doesn't yet learn which tier served a Google
+  call, so Gemini SDK calls are billed at standard. Google documents the tier
+  as a `service_tier` request field on its Interactions API and the served tier
+  in an `x-gemini-service-tier` response header (Priority can be downgraded to
+  Standard). Recording it needs checking against the real `google-genai`
+  client first. Priority prices would then go in the table; Google publishes
+  them per model.
+- **Copilot CLI resumed sessions.** Whether a resumed session's
+  `session.shutdown` totals are cumulative or cover only the resumed part is
+  unsettled; rebill reads the last one as covering the whole session. Needs a
+  real resumed `events.jsonl`.
