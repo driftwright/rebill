@@ -1,4 +1,5 @@
-"""Command line: ``rebill bill``, ``whatif``, ``timeline``, ``check`` and ``prices``."""
+"""Command line: ``rebill bill``, ``whatif``, ``compare``, ``report``, ``timeline``, ``check``
+and ``prices``."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from rebill.importers import AGENTS, Loaded, load_any
 from rebill.model import MODES, Session
 from rebill.policies import SCOPES
 from rebill.pricing import PriceBook
+from rebill.report import FORMATS, build_report, held_fixed, render
 from rebill.scenarios import (
     Scenario,
     Settings,
@@ -285,33 +287,12 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     )
     if spread is not None and _money(spread[0]) != _money(spread[1]):
         print(f"Range: {_money(spread[0])} to {_money(spread[1])}, {_range_words(settings)}.")
-    held = ["the same requests in the same order"]
-    if not args.cache_ttl and compact is None:
-        held.append("the same cache hits")
-    else:
-        held.append("the same timing; only misses caused by cache expiry change")
-    if args.cap_tool_output is not None:
-        held.append("no extra requests to recover truncated output (sizes estimated)")
-        raw = sum(
-            1
-            for s in sessions
-            if any(t.tool_results for t in s.turns) and not calibrate(s).calibrated
-        )
-        if raw:
-            held.append(
-                f"tool-output sizes in {raw} session(s) too short to calibrate, as estimated"
-            )
     if compact is not None:
         print(
             f"Replayed {compact.compactions} compaction(s), each adding a summary request"
             f" of {args.summary_tokens:,} output tokens."
         )
-        held.append("no re-reads after a compaction; compactions the agent did are kept")
-    if settings.mode:
-        held.append("no cache misses from switching speed mid-thread")
-    totals = sum(1 for s in sessions for t in s.turns if t.requests > 1)
-    if totals and (args.cache_ttl or compact is not None or args.cap_tool_output is not None):
-        held.append(f"{totals} per-model session total(s) with no request order, left as recorded")
+    held = held_fixed(settings, sessions)
     print(f"Held fixed: {', '.join(held)}.")
     if total.baseline.unpriced_turns or total.scenario.unpriced_turns:
         print("* includes requests with no price, left out of that column.")
@@ -426,6 +407,38 @@ def _gap(seconds: float | None) -> str:
     if seconds < 3600:
         return f"{seconds / 60:.1f}m"
     return f"{seconds / 3600:.1f}h"
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    book = _book(args.prices)
+    try:
+        settings = _settings_from_args(args)
+    except ValueError as exc:
+        print(f"{exc}.", file=sys.stderr)
+        return 2
+    if args.model and args.model not in book:
+        print(f"No price for {args.model!r}; add it with --prices FILE.", file=sys.stderr)
+        return 2
+    agents = tuple(args.agent) if args.agent else AGENTS
+    sessions = _filter(load_any(args.paths or None, agents=agents).sessions, args.since)
+    if not sessions:
+        print("No sessions found.", file=sys.stderr)
+        return 1
+    report = build_report(
+        sessions,
+        book,
+        settings=None if settings.empty else settings,
+        top=args.top or None,
+        title=args.title,
+    )
+    text = render(report, args.format)
+    if args.output:
+        with open(args.output, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+        print(f"Wrote {args.output}.", file=sys.stderr)
+    else:
+        sys.stdout.write(text)
+    return 0
 
 
 def cmd_timeline(args: argparse.Namespace) -> int:
@@ -564,6 +577,41 @@ def cmd_prices(args: argparse.Namespace) -> int:
     return 0
 
 
+def _whatif_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--model", help="bill matching requests as this model")
+    p.add_argument(
+        "--cache-ttl", choices=tuple(TTL_SECONDS), help="replay with this prompt-cache lifetime"
+    )
+    p.add_argument(
+        "--cap-tool-output",
+        type=token_count,
+        metavar="TOKENS",
+        help="cut every tool result to this many tokens (e.g. 4k)",
+    )
+    p.add_argument(
+        "--compact-at",
+        type=token_count,
+        metavar="TOKENS",
+        help="compact a thread when its prompt would pass this size (e.g. 150k)",
+    )
+    p.add_argument(
+        "--summary-tokens",
+        type=token_count,
+        default=4_000,
+        metavar="TOKENS",
+        help="size of each compaction summary (default 4k)",
+    )
+    p.add_argument(
+        "--mode", choices=MODES, help="bill every request in this mode (e.g. standard, fast)"
+    )
+    p.add_argument("--geo", help="bill every request as run here (us, or global for default)")
+    p.add_argument("--only-model", metavar="GLOB", help="only swap requests whose model matches")
+    p.add_argument("--scope", choices=SCOPES, default="all", help="main thread, subagents or all")
+    p.add_argument(
+        "--token-scale", type=float, default=1.0, help="multiply token counts (tokenizer change)"
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="rebill", description="Re-bill coding-agent sessions from local transcripts."
@@ -583,38 +631,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     w = sub.add_parser("whatif", help="what the same sessions would cost on another model")
     w.add_argument("paths", nargs="*", help="transcript files or directories (default: local)")
-    w.add_argument("--model", help="bill matching requests as this model")
-    w.add_argument(
-        "--cache-ttl", choices=tuple(TTL_SECONDS), help="replay with this prompt-cache lifetime"
-    )
-    w.add_argument(
-        "--cap-tool-output",
-        type=token_count,
-        metavar="TOKENS",
-        help="cut every tool result to this many tokens (e.g. 4k)",
-    )
-    w.add_argument(
-        "--compact-at",
-        type=token_count,
-        metavar="TOKENS",
-        help="compact a thread when its prompt would pass this size (e.g. 150k)",
-    )
-    w.add_argument(
-        "--summary-tokens",
-        type=token_count,
-        default=4_000,
-        metavar="TOKENS",
-        help="size of each compaction summary (default 4k)",
-    )
-    w.add_argument(
-        "--mode", choices=MODES, help="bill every request in this mode (e.g. standard, fast)"
-    )
-    w.add_argument("--geo", help="bill every request as run here (us, or global for default)")
-    w.add_argument("--only-model", metavar="GLOB", help="only swap requests whose model matches")
-    w.add_argument("--scope", choices=SCOPES, default="all", help="main thread, subagents or all")
-    w.add_argument(
-        "--token-scale", type=float, default=1.0, help="multiply token counts (tokenizer change)"
-    )
+    _whatif_options(w)
     w.add_argument("--by", choices=GROUPS, default="total", help="group rows by")
     w.add_argument("--agent", action="append", choices=AGENTS)
     w.add_argument("--since", type=date.fromisoformat, help="only requests on/after YYYY-MM-DD")
@@ -637,6 +654,18 @@ def build_parser() -> argparse.ArgumentParser:
     cp.add_argument("--prices", help="JSON price table merged over the bundled one")
     cp.add_argument("--json", action="store_true", help="machine-readable output")
     cp.set_defaults(func=cmd_compare)
+
+    rp = sub.add_parser("report", help="a Markdown or HTML bill with a drill-down per session")
+    rp.add_argument("paths", nargs="*", help="transcript files or directories (default: local)")
+    rp.add_argument("--format", choices=FORMATS, default="markdown", help="default: markdown")
+    rp.add_argument("-o", "--output", metavar="FILE", help="write here instead of stdout")
+    rp.add_argument("--title", help="heading for the report")
+    rp.add_argument("--top", type=int, default=20, help="sessions to detail (default 20; 0 = all)")
+    _whatif_options(rp)
+    rp.add_argument("--agent", action="append", choices=AGENTS)
+    rp.add_argument("--since", type=date.fromisoformat, help="only requests on/after YYYY-MM-DD")
+    rp.add_argument("--prices", help="JSON price table merged over the bundled one")
+    rp.set_defaults(func=cmd_report)
 
     t = sub.add_parser("timeline", help="cache hits and misses, request by request")
     t.add_argument("session", help="session id or a unique prefix of it")
