@@ -10,6 +10,7 @@ from datetime import date
 
 from rebill import __version__
 from rebill.bill import GROUPS, Comparison, Line, bill, compare
+from rebill.calibrate import check, price_table
 from rebill.importers import AGENTS, Loaded, load_any
 from rebill.model import Session
 from rebill.policies import SCOPES, SwapModel
@@ -226,6 +227,68 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_check(args: argparse.Namespace) -> int:
+    book = _book(args.prices)
+    agents = tuple(args.agent) if args.agent else AGENTS
+    loaded = load_any(args.paths or None, agents=agents)
+    sessions = _filter(loaded.sessions, args.since)
+    checks = check(sessions, book, worst=args.worst)
+    if args.infer_prices:
+        doc = price_table(checks, as_of=date.today().isoformat())
+        with open(args.infer_prices, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, indent=1)
+            fh.write("\n")
+    if args.json:
+        out = []
+        for mc in checks:
+            out.append(
+                {
+                    "model": mc.model,
+                    "turns": mc.turns,
+                    "recorded": mc.recorded,
+                    "computed": mc.computed,
+                    "gap_pct": mc.gap_pct,
+                    "inferred_rates": mc.inferred,
+                    "fit_error_pct": mc.fit_error,
+                    "worst": [
+                        {
+                            "session": d.session,
+                            "turn": d.turn.id,
+                            "recorded": d.recorded,
+                            "computed": d.computed,
+                        }
+                        for d in mc.worst
+                    ],
+                }
+            )
+        json.dump({"prices_as_of": book.as_of, "models": out}, sys.stdout, indent=2)
+        print()
+        return 0
+    if not checks:
+        print("No requests with a recorded cost to check against.")
+        return 0
+    for mc in checks:
+        head = f"{mc.model}: {mc.turns} request(s), agent recorded {_money(mc.recorded)}"
+        if mc.computed is None:
+            print(head + "; no price here.")
+        else:
+            print(head + f", list price gives {_money(mc.computed)} ({mc.gap_pct:+.1f}%).")
+            for d in mc.worst:
+                if abs(d.gap) < 1e-9:
+                    continue
+                print(
+                    f"    {d.session} {d.turn.id}: recorded {_money(d.recorded)},"
+                    f" computed {_money(d.computed)}"
+                )
+        if mc.inferred:
+            rates = "  ".join(f"{k} {v:.4g}" for k, v in mc.inferred.items())
+            fit = f" (fits recorded total within {abs(mc.fit_error or 0):.2f}%)"
+            print(f"    implied $/MTok: {rates}{fit}")
+    if args.infer_prices:
+        print(f"\nWrote inferred prices for unpriced models to {args.infer_prices}.")
+    return 0
+
+
 def cmd_prices(args: argparse.Namespace) -> int:
     book = _book(args.prices)
     want = args.model
@@ -278,6 +341,18 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("--top", type=int, help="show only the N most expensive rows")
     w.add_argument("--json", action="store_true", help="machine-readable output")
     w.set_defaults(func=cmd_whatif)
+
+    c = sub.add_parser("check", help="compare prices with costs the agents recorded")
+    c.add_argument("paths", nargs="*", help="transcript files or directories (default: local)")
+    c.add_argument("--agent", action="append", choices=AGENTS)
+    c.add_argument("--since", type=date.fromisoformat, help="only requests on/after YYYY-MM-DD")
+    c.add_argument("--prices", help="JSON price table merged over the bundled one")
+    c.add_argument("--worst", type=int, default=3, help="disagreeing requests to list per model")
+    c.add_argument(
+        "--infer-prices", metavar="FILE", help="write rates implied for unpriced models to FILE"
+    )
+    c.add_argument("--json", action="store_true", help="machine-readable output")
+    c.set_defaults(func=cmd_check)
 
     pr = sub.add_parser("prices", help="show the price table")
     pr.add_argument("model", nargs="?", help="filter by model id substring")

@@ -117,3 +117,34 @@ def test_default_paths_follow_xdg(tmp_path, monkeypatch):
     (tmp_path / "opencode" / "opencode.db").write_bytes(b"")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     assert opencode.default_paths() == [tmp_path / "opencode" / "opencode.db"]
+
+
+def test_cli_check_infers_prices_for_unpriced_models(tmp_path, capsys):
+    path = tmp_path / "opencode.db"
+    con = sqlite3.connect(path)
+    con.execute("create table session_message (id, session_id, type, seq, data)")
+    for i in range(8):
+        inp, out, read = 1000 + 37 * i * i, 100 + 11 * i, 5000 * i
+        cost = (inp * 0.6 + out * 2.2 + read * 0.11) / 1e6
+        con.execute(
+            "insert into session_message values (?, 's', 'assistant', ?, ?)",
+            (f"m{i}", i, _msg("house-model", inp, out, read=read, cost=cost)),
+        )
+    con.commit()
+    con.close()
+    out_file = tmp_path / "inferred.json"
+    assert main(["check", str(path), "--infer-prices", str(out_file)]) == 0
+    text = capsys.readouterr().out
+    assert "house-model: 8 request(s)" in text and "no price here" in text
+    doc = json.loads(out_file.read_text())
+    tier = doc["models"]["house-model"]["periods"][0]["tiers"][0]
+    assert tier == pytest.approx({"input": 0.6, "output": 2.2, "cache_read": 0.11})
+    assert "cache_write" not in tier
+    assert main(["bill", str(path), "--prices", str(out_file), "--json"]) == 0
+    total = json.loads(capsys.readouterr().out)["total"]
+    assert total["compared"]["computed"] == pytest.approx(total["compared"]["recorded"])
+
+
+def test_cli_check_with_nothing_recorded(fixtures, capsys):
+    assert main(["check", str(fixtures / "codex")]) == 0
+    assert "No requests with a recorded cost" in capsys.readouterr().out

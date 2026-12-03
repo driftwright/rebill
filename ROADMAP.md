@@ -22,12 +22,13 @@ CLI usable at every step. Order is the current plan, not a promise.
 - [x] **M7 OpenCode reader.** SQLite store (v2 `session_message`, legacy `message`)
   and the older JSON file storage; child sessions folded in as sidechains; the
   recorded per-message cost is compared with recomputed cost.
+- [x] **M8 Calibration.** `rebill check`: recorded vs recomputed cost per model, the
+  requests that disagree most, and least-squares rates for unpriced models written
+  out as a `--prices` file. On a real 9,417-request OpenCode store the inferred
+  rates reproduce the recorded total exactly.
 
 ## Next
 
-- [ ] **M8 Calibration report.** `rebill check`: per model, recomputed vs recorded
-  cost, with the requests that disagree most, so a stale or wrong price shows up
-  before it skews a what-if.
 - [ ] **M9 Request timeline.** Per session, the gap between consecutive requests on
   the same thread and model, and which requests were cache hits, rebuilds after an
   idle gap, or rebuilds after a model switch. Shown by `rebill timeline SESSION`.

@@ -96,6 +96,25 @@ actually did, not a forecast.
 
 `rebill prices [MODEL]` prints the table in use.
 
+## Check prices against what the agent recorded
+
+OpenCode (and older Claude Code) store a dollar cost per request. `rebill check`
+compares it with the list price per model and lists the requests that disagree
+most. For a model with no list price, such as a self-hosted or resold one, it
+solves the recorded costs for the per-token rates the agent was using:
+
+```console
+$ rebill check --infer-prices my-prices.json
+glm-5.3: 457 request(s), agent recorded $8.11; no price here.
+    implied $/MTok: input 1.4  output 4.4  cache_read 0.26 (fits recorded total within 0.00%)
+
+Wrote inferred prices for unpriced models to my-prices.json.
+$ rebill bill --prices my-prices.json
+```
+
+A bucket that never appears in the recorded requests is left out of the inferred
+price rather than set to zero.
+
 ## How this differs from usage trackers
 
 Tools such as ccusage, tokscale and toktrack aggregate what sessions cost across
