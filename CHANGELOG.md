@@ -14,6 +14,8 @@ First release.
   request; GitHub Copilot CLI per-model session totals.
 - Opt-in request logs for your own Anthropic, OpenAI and Google SDK calls
   (`rebill.record`), sync, async and streamed.
+  Gemini calls are billed in the tier Google says served them (the
+  `x-gemini-service-tier` header), else the tier they asked for.
 - Repeated usage records merged, subagents kept as sidechains, cache writes
   split by lifetime, served mode (batch, flex, fast, ultrafast) and US-only
   inference read where the transcript records them.
@@ -34,7 +36,7 @@ First release.
 
 - Bundled, dated, sourced price table for Anthropic, OpenAI and Google models,
   including long-context tiers, per-model fast and ultrafast rates, OpenAI's pro
-  models, and Gemini's per-model batch and flex rates.
+  models, and Gemini's per-model batch, flex and priority rates.
 - `scripts/check_prices.py` compares it with the providers' pricing pages; a
   weekly workflow runs it.
 

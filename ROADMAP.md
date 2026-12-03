@@ -70,6 +70,10 @@ CLI usable at every step. Order is the current plan, not a promise.
 - [x] **M20 CI gate.** `rebill gate BEFORE AFTER` compares mean or median cost
   per session (or request) between two transcript sets, with a bootstrap
   interval, and exits 1 past `--max-increase`, 2 when it can't judge.
+- [x] **Gemini service tiers.** Priority prices in the table and the price
+  check; the recorder logs the tier Google says served a call (the
+  `x-gemini-service-tier` header the GenAI SDK keeps) and the one it asked
+  for, and Gemini SDK calls bill in that tier.
 
 ## Next
 
@@ -80,14 +84,9 @@ CLI usable at every step. Order is the current plan, not a promise.
 
 ## Open questions
 
-- **Gemini service tiers in SDK logs.** The price table has Gemini batch and
-  flex prices, but `rebill.record` doesn't yet learn which tier served a Google
-  call, so Gemini SDK calls are billed at standard. Google documents the tier
-  as a `service_tier` request field on its Interactions API and the served tier
-  in an `x-gemini-service-tier` response header (Priority can be downgraded to
-  Standard). Recording it needs checking against the real `google-genai`
-  client first. Priority prices would then go in the table; Google publishes
-  them per model.
+- **Gemini Interactions API.** `client.interactions.create` reports usage as
+  `total_input_tokens`, `total_cached_tokens` and so on, which the SDK log
+  reader doesn't understand, so those calls are skipped with a warning.
 - **Copilot CLI resumed sessions.** Whether a resumed session's
   `session.shutdown` totals are cumulative or cover only the resumed part is
   unsettled; rebill reads the last one as covering the whole session. Needs a

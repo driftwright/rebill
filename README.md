@@ -193,7 +193,7 @@ total  reqs  recorded  what-if  change       %
 total     6     $0.66    $0.40  -$0.26  -39.6%
 ```
 
-`--mode` (`standard`, `batch`, `flex`, `fast`, `ultrafast`) and `--geo` (`us`, or
+`--mode` (`standard`, `batch`, `flex`, `priority`, `fast`, `ultrafast`) and `--geo` (`us`, or
 `global` for default routing) bill every request that way with the same tokens;
 both work as `compare` settings too (`--sweep mode=standard,fast`). The Codex tier
 is the one Codex asked for; the rollout doesn't say which one OpenAI served.
@@ -330,12 +330,13 @@ the increase passes `--max-increase` (in percent, default 10) and 0 otherwise.
   writes included, the way the providers bill them.
 - **Dated prices.** A model's price can change on a date; each request is priced
   with the period in force when it was made.
-- **Served how, and where.** A request run in batch, flex, fast or ultrafast mode,
+- **Served how, and where.** A request run in batch, flex, priority, fast or ultrafast mode,
   or pinned to US-only inference, is priced that way when the transcript says so.
   Fast and ultrafast have their own per-model rates (cache multipliers on top);
   Anthropic and OpenAI batch and flex are half price on every bucket, while Gemini
-  lists batch and flex per model (often halving input and output but keeping the
-  standard cache price); Anthropic's US-only inference is
+  lists batch, flex and priority per model (batch and flex often halve input and
+  output but keep the standard cache price; priority is listed at 1.8x standard);
+  Anthropic's US-only inference is
   1.1x on top of everything. A mode with no listed price for that model is priced
   at standard with a note, not guessed.
 - **No silent zeros.** A request on a model with no price is counted and flagged,
@@ -402,6 +403,16 @@ Completions streams only report usage when asked
 wrapped; record their final message (`record(stream.get_final_message())`).
 Pass `thread="..."` for a subagent so it bills as a sidechain.
 
+Gemini calls are billed in the tier that served them. Google returns it in an
+`x-gemini-service-tier` response header, which the GenAI SDK keeps on
+`response.sdk_http_response.headers`; the recorder logs it as `service_tier`,
+and the tier the call asked for (`config=GenerateContentConfig(service_tier=...)`)
+as `requested_service_tier`. A line with no served tier is billed in the
+requested one. That is exact for Flex, which Google never moves to another
+tier, but a Priority request can be served, and billed, at Standard when Google
+is congested, so those lines are billed as Priority with a warning. When you
+call `record()` yourself, pass the tier you asked for as `requested_tier=`.
+
 ## Known assumptions
 
 Some transcripts leave out a detail the bill depends on. Where they do, `rebill`
@@ -422,6 +433,13 @@ we want.
   here; a resumed `events.jsonl` with its counts would settle it.
 - **Gemini's output count leaves thinking tokens out.** Thinking tokens are added
   to output unless the recorded total shows they were already in it.
+- **A Gemini SDK call without the tier header ran in the tier it asked for.**
+  Only the header says which tier served a call. Without it, Flex is billed as
+  Flex (Google doesn't move Flex requests) and Priority as Priority, with a
+  warning, since congestion can serve Priority at Standard prices. Google's
+  Interactions API (`client.interactions.create`) reports usage in another shape
+  that the SDK log reader doesn't understand yet; those lines are skipped with a
+  warning.
 - **SDK logs say which provider.** When a line has no `provider`, it's guessed
   from the shape of `usage`.
 

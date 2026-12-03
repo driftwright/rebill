@@ -5,8 +5,12 @@ provider's own rules: Anthropic's buckets are already disjoint; OpenAI's
 ``input_tokens`` (``prompt_tokens`` on Chat Completions) includes cached reads
 and cache writes; Google's ``prompt_token_count`` includes cached tokens and
 leaves out thinking tokens. The service tier is the one the provider reports
-having served. Requests are grouped into sessions by the ``session`` they were
-logged with (the file name when none was given).
+having served. Google reports it in a response header; when a line has no
+served tier, the tier the call asked for is used: Flex requests are never
+moved to another tier, but Priority ones can be served at Standard when Google
+is congested, so those are billed as Priority with a warning. Requests are
+grouped into sessions by the ``session`` they were logged with (the file name
+when none was given).
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ from rebill.model import STANDARD, Session, Turn, Usage
 from rebill.record import default_dir, provider_of
 
 AGENT = "sdk"
+_GOOGLE_TIERS = {"flex": "flex", "priority": "priority", "standard": STANDARD}
 
 
 def default_paths() -> list[Path]:
@@ -89,12 +94,22 @@ def google_usage(raw: Mapping[str, Any]) -> Usage:
     )
 
 
-def _turn(rec: Mapping[str, Any], fallback_id: str) -> Turn | None:
+def google_mode(rec: Mapping[str, Any], usage: Mapping[str, Any]) -> tuple[str, bool]:
+    """rebill's mode for a logged Gemini call, and whether it rests on the requested tier."""
+    served = rec.get("service_tier") or usage.get("service_tier") or usage.get("serviceTier")
+    if isinstance(served, str) and served:
+        return _GOOGLE_TIERS.get(served.lower(), STANDARD), False
+    requested = rec.get("requested_service_tier")
+    mode = _GOOGLE_TIERS.get(requested.lower(), STANDARD) if isinstance(requested, str) else None
+    return (mode, mode == "priority") if mode else (STANDARD, False)
+
+
+def _turn(rec: Mapping[str, Any], fallback_id: str) -> tuple[Turn, bool] | None:
     usage = rec.get("usage")
     if not isinstance(usage, Mapping):
         return None
     provider = rec.get("provider") or provider_of(usage)
-    mode, geo = STANDARD, None
+    mode, geo, assumed = STANDARD, None, False
     if provider == "anthropic":
         parsed = claude_code._usage(dict(usage))
         mode = anthropic_mode(usage.get("service_tier"), usage.get("speed"))
@@ -104,9 +119,10 @@ def _turn(rec: Mapping[str, Any], fallback_id: str) -> Turn | None:
         mode = openai_mode(rec.get("service_tier"))
     elif provider == "google":
         parsed = google_usage(usage)
+        mode, assumed = google_mode(rec, usage)
     else:
         return None
-    return Turn(
+    turn = Turn(
         id=str(rec.get("id") or fallback_id),
         model=str(rec.get("model") or "unknown"),
         usage=parsed,
@@ -117,6 +133,7 @@ def _turn(rec: Mapping[str, Any], fallback_id: str) -> Turn | None:
         mode=mode,
         geo=geo,
     )
+    return turn, assumed
 
 
 def load(paths: Iterable[str | Path] | None = None) -> Loaded:
@@ -125,6 +142,7 @@ def load(paths: Iterable[str | Path] | None = None) -> Loaded:
     result = Loaded(files=len(files))
     sessions: dict[str, Session] = {}
     seen: dict[str, set[str]] = {}
+    assumed_priority = 0
     for path in files:
         for n, rec in read_jsonl(path):
             if rec is None:
@@ -132,10 +150,11 @@ def load(paths: Iterable[str | Path] | None = None) -> Loaded:
                 continue
             if "rebill_log" not in rec:
                 continue
-            turn = _turn(rec, f"{path.stem}:{n}")
-            if turn is None:
+            parsed = _turn(rec, f"{path.stem}:{n}")
+            if parsed is None:
                 result.warnings.append(f"{path}:{n}: no usage this reader understands; skipped")
                 continue
+            turn, assumed = parsed
             session_id = str(rec.get("session") or path.stem)
             session = sessions.setdefault(session_id, Session(id=session_id, agent=AGENT))
             if str(path) not in session.sources:
@@ -146,6 +165,12 @@ def load(paths: Iterable[str | Path] | None = None) -> Loaded:
                 continue
             ids.add(turn.id)
             session.turns.append(turn)
+            assumed_priority += assumed
+    if assumed_priority:
+        result.warnings.append(
+            f"{assumed_priority} Gemini request(s) asked for Priority and don't say which tier "
+            "served them; billed as Priority, though Google may have served them at Standard"
+        )
     for session in sessions.values():
         session.turns.sort(key=lambda t: (t.timestamp is None, t.timestamp or 0, t.id))
         result.sessions.append(session)

@@ -1,4 +1,5 @@
 import json
+from enum import Enum
 from types import SimpleNamespace
 
 import pytest
@@ -176,3 +177,91 @@ def test_unknown_usage_is_skipped_with_a_warning(tmp_path):
 @pytest.mark.parametrize("value", [None, 3])
 def test_plain_values_pass_through(value, tmp_path):
     assert record(value, path=tmp_path / "x.jsonl") == value
+
+
+class ServiceTier(Enum):  # stands in for google.genai.types.ServiceTier
+    FLEX = "flex"
+    PRIORITY = "priority"
+
+
+def _gemini(response_id, headers=None):
+    http = SimpleNamespace(headers=headers, body=None) if headers is not None else None
+    return SimpleNamespace(
+        response_id=response_id,
+        model_version="gemini-3.1-pro-preview",
+        usage_metadata={"prompt_token_count": 100_000, "candidates_token_count": 10_000},
+        sdk_http_response=http,
+    )
+
+
+def _gemini_client(responses):
+    calls = iter(responses)
+    return SimpleNamespace(models=SimpleNamespace(generate_content=lambda **kw: next(calls)))
+
+
+def test_gemini_tier_comes_from_the_header_else_the_request(tmp_path):
+    log = tmp_path / "gemini.jsonl"
+    client = recording(
+        _gemini_client(
+            [
+                _gemini("served-flex", {"x-gemini-service-tier": "flex"}),
+                _gemini("downgraded", {"X-Gemini-Service-Tier": "standard"}),
+                _gemini("asked-flex", {}),
+                _gemini("asked-priority"),
+                _gemini("plain", {}),
+            ]
+        ),
+        path=log,
+    )
+    client.models.generate_content(model="m", contents="x")
+    priority = SimpleNamespace(service_tier=ServiceTier.PRIORITY)
+    client.models.generate_content(model="m", contents="x", config=priority)
+    client.models.generate_content(model="m", contents="x", config={"service_tier": "FLEX"})
+    client.models.generate_content(model="m", contents="x", config=priority)
+    client.models.generate_content(model="m", contents="x")
+    lines = {x["id"]: x for x in map(json.loads, log.read_text().splitlines())}
+    assert lines["served-flex"]["service_tier"] == "flex"
+    assert "requested_service_tier" not in lines["served-flex"]
+    assert lines["downgraded"]["requested_service_tier"] == "priority"
+    assert lines["asked-flex"]["service_tier"] is None
+    assert lines["asked-flex"]["requested_service_tier"] == "flex"
+
+    loaded = sdk_log.load([log])
+    modes = {t.id: t.mode for t in loaded.sessions[0].turns}
+    assert modes == {
+        "served-flex": "flex",
+        "downgraded": "standard",  # Priority overflow is served, and billed, at Standard
+        "asked-flex": "flex",  # Flex is never moved to another tier
+        "asked-priority": "priority",
+        "plain": "standard",
+    }
+    assert loaded.warnings == [
+        "1 Gemini request(s) asked for Priority and don't say which tier served them; "
+        "billed as Priority, though Google may have served them at Standard"
+    ]
+    book = PriceBook.default()
+    cost = {t.id: book.price(t).total for t in loaded.sessions[0].turns}
+    assert cost["served-flex"] == pytest.approx(cost["plain"] / 2)
+    assert cost["asked-priority"] == pytest.approx(0.1 * 3.6 + 0.01 * 21.6)
+
+
+def test_gemini_stream_keeps_the_requested_and_served_tier(tmp_path):
+    log = tmp_path / "stream.jsonl"
+    chunks = [_gemini("s-1", {"x-gemini-service-tier": "priority"}) for _ in range(2)]
+    client = SimpleNamespace(
+        models=SimpleNamespace(generate_content_stream=lambda **kw: iter(chunks))
+    )
+    wrapped = recording(client, path=log)
+    stream = wrapped.models.generate_content_stream(
+        model="m", contents="x", config={"service_tier": ServiceTier.PRIORITY}
+    )
+    assert list(stream) == chunks
+    (line,) = map(json.loads, log.read_text().splitlines())
+    assert (line["service_tier"], line["requested_service_tier"]) == ("priority", "priority")
+    assert not sdk_log.load([log]).warnings
+
+
+def test_record_takes_the_requested_tier(tmp_path):
+    log = tmp_path / "manual.jsonl"
+    record(_gemini("manual"), path=log, requested_tier="flex")
+    assert sdk_log.load([log]).sessions[0].turns[0].mode == "flex"

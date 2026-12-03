@@ -30,6 +30,13 @@ Each line looks like::
     {"rebill_log": 1, "ts": "...", "provider": "anthropic", "model": "...",
      "id": "msg_...", "session": "...", "thread": "main", "service_tier": null,
      "usage": {...as the provider returned it...}}
+
+``service_tier`` is the tier the provider says served the call: OpenAI's
+``service_tier`` field, or for Google the ``x-gemini-service-tier`` response
+header, which the GenAI SDK keeps in ``sdk_http_response.headers``. When the
+call asked for a tier (``service_tier=`` or ``config.service_tier``), it is kept
+as ``requested_service_tier``, for responses that don't say what served them.
+Anthropic reports its tier inside ``usage``.
 """
 
 from __future__ import annotations
@@ -46,6 +53,7 @@ FORMAT = 1
 _RECORDED = ("create", "parse", "generate_content", "generate_content_stream")
 _STREAMING = ("generate_content_stream",)
 _FINAL_EVENTS = ("response.completed", "response.incomplete", "response.failed")
+_TIER_HEADER = "x-gemini-service-tier"
 
 
 def default_dir() -> Path:
@@ -80,6 +88,31 @@ def _get(obj: Any, *names: str) -> Any:
     return None
 
 
+def _tier(value: Any) -> str | None:
+    value = getattr(value, "value", value)  # an SDK enum such as ServiceTier.FLEX
+    return value.lower() if isinstance(value, str) and value else None
+
+
+def served_tier(response: Any) -> str | None:
+    """The tier the response says served it: Google's header, else a ``service_tier`` field."""
+    http = _get(response, "sdk_http_response")
+    headers = _get(http, "headers") if http is not None else None
+    if isinstance(headers, Mapping):
+        for name, value in headers.items():
+            if str(name).lower() == _TIER_HEADER:
+                return _tier(value)
+    return _tier(_get(response, "service_tier"))
+
+
+def requested_tier(kwargs: Mapping[str, Any]) -> str | None:
+    """The tier a call asked for: ``service_tier=`` or Google's ``config.service_tier``."""
+    tier = kwargs.get("service_tier")
+    config = kwargs.get("config")
+    if tier is None and config is not None:
+        tier = _get(config, "service_tier", "serviceTier")
+    return _tier(tier)
+
+
 def provider_of(usage: Mapping[str, Any]) -> str | None:
     """Which provider's usage shape this is."""
     keys = set(usage)
@@ -100,13 +133,14 @@ def entry(
     thread: str = "main",
     provider: str | None = None,
     when: datetime | None = None,
+    requested: str | None = None,
 ) -> dict[str, Any] | None:
     """The log line for one response, or ``None`` when it carries no usage."""
     raw = _get(response, "usage", "usage_metadata", "usageMetadata")
     usage = _plain(raw)
     if not isinstance(usage, dict) or not usage:
         return None
-    return {
+    line = {
         "rebill_log": FORMAT,
         "ts": (when or datetime.now(timezone.utc)).isoformat().replace("+00:00", "Z"),
         "provider": provider or provider_of(usage),
@@ -114,9 +148,12 @@ def entry(
         "id": _get(response, "id", "response_id", "responseId"),
         "session": session,
         "thread": thread,
-        "service_tier": _get(response, "service_tier"),
+        "service_tier": served_tier(response),
         "usage": usage,
     }
+    if requested is not None:
+        line["requested_service_tier"] = _tier(requested)
+    return line
 
 
 def _target(path: str | Path | None) -> Path:
@@ -142,17 +179,32 @@ def record(
     session: str | None = None,
     thread: str = "main",
     provider: str | None = None,
+    requested_tier: str | None = None,
 ) -> Any:
-    """Append ``response``'s usage to the request log; returns ``response`` unchanged."""
-    _write(entry(response, session, thread, provider), path)
+    """Append ``response``'s usage to the request log; returns ``response`` unchanged.
+
+    ``requested_tier`` is the service tier the call asked for, if any.
+    """
+    _write(entry(response, session, thread, provider, requested=requested_tier), path)
     return response
 
 
 class StreamUsage:
     """Collects one request's usage from the events or chunks of a streamed response."""
 
-    def __init__(self, session: str | None = None, thread: str = "main", provider=None) -> None:
-        self._options = {"session": session, "thread": thread, "provider": provider}
+    def __init__(
+        self,
+        session: str | None = None,
+        thread: str = "main",
+        provider: str | None = None,
+        requested: str | None = None,
+    ) -> None:
+        self._options = {
+            "session": session,
+            "thread": thread,
+            "provider": provider,
+            "requested": requested,
+        }
         self.line: dict[str, Any] | None = None
 
     def feed(self, item: Any) -> None:
@@ -175,7 +227,9 @@ class _Stream:
     def __init__(self, inner: Any, options: dict[str, Any]) -> None:
         self._inner = inner
         self._path = options["path"]
-        self._usage = StreamUsage(options["session"], options["thread"], options["provider"])
+        self._usage = StreamUsage(
+            options["session"], options["thread"], options["provider"], options.get("requested")
+        )
         self._done = False
 
     def _finish(self) -> None:
@@ -240,9 +294,14 @@ class _Stream:
 def _handle(result: Any, streaming: bool, options: dict[str, Any]) -> Any:
     if streaming:
         return _Stream(result, options)
-    _write(
-        entry(result, options["session"], options["thread"], options["provider"]), options["path"]
+    line = entry(
+        result,
+        options["session"],
+        options["thread"],
+        options["provider"],
+        requested=options.get("requested"),
     )
+    _write(line, options["path"])
     return result
 
 
@@ -262,10 +321,11 @@ class _Recording:
 
             def call(*args: Any, **kwargs: Any) -> Any:
                 is_stream = streaming or kwargs.get("stream") is True
+                options = {**self._options, "requested": requested_tier(kwargs)}
                 result = value(*args, **kwargs)
                 if inspect.isawaitable(result):  # an async client: record once it resolves
-                    return _awaited(result, is_stream, self._options)
-                return _handle(result, is_stream, self._options)
+                    return _awaited(result, is_stream, options)
+                return _handle(result, is_stream, options)
 
             return call
         if callable(value) or isinstance(value, (str, int, float, bool, bytes)) or value is None:
