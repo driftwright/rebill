@@ -12,6 +12,7 @@ from __future__ import annotations
 import fnmatch
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from datetime import timedelta
 
 from rebill.model import Session, Turn, Usage
 from rebill.pricing import normalize_model
@@ -270,3 +271,109 @@ def _rescale(writes, total: int, default_ttl: str) -> dict[str, int]:
     biggest = max(out, key=lambda k: writes[k])
     out[biggest] += total - sum(out.values())
     return out
+
+
+@dataclass
+class CompactAt:
+    """Replay each thread with a compaction whenever its prompt would pass ``threshold``.
+
+    When a request's prompt (after any earlier simulated compaction) would exceed
+    the threshold, a summary request is added just before it: it re-sends the
+    conversation so far (read from the cache when the cache is still warm, as
+    uncached input when it isn't) plus an instruction, and writes a summary of
+    ``summary_tokens``. The request itself then starts over from the thread's
+    opening prompt (system prompt, tools, first message) plus the summary plus
+    whatever was new in it, so its whole prompt except that opening part is a
+    cache write. Every later request carries the smaller history forward.
+
+    Held fixed: the requests that happened. After a real compaction an agent
+    often re-reads files the summary dropped; that cost is not modelled. Only
+    compacting *earlier* than the agent did can be replayed: a compaction that
+    really happened (the prompt shrank sharply) is kept.
+    """
+
+    threshold: int
+    summary_tokens: int = 4_000
+    instruction_tokens: int = 500
+    compaction_drop: float = 0.6
+    compactions: int = 0
+    _plans: dict = field(default_factory=dict, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.threshold <= self.summary_tokens:
+            raise ValueError("compaction threshold must be larger than the summary")
+
+    def _plan(self, session: Session) -> dict[str, list[Turn]]:
+        from rebill.timeline import threads
+
+        plan: dict[str, list[Turn]] = {}
+        for steps in threads(session).values():
+            opening = min(steps[0].turn.usage.prompt, self.threshold // 2)
+            removed = 0  # tokens of history the replayed thread no longer carries
+            prev_sim = 0  # the replayed prompt of the previous request
+            for step in steps:
+                turn, u, prev = step.turn, step.turn.usage, step.previous
+                if prev is not None and u.prompt < prev.usage.prompt * self.compaction_drop:
+                    removed = 0  # the agent compacted here itself
+                ttl = step.ttl  # this request's cache lifetime, or the thread's so far
+                if prev is None or u.prompt - removed <= self.threshold:
+                    usage = _shrink(u, removed, ttl)
+                    if usage != u:
+                        plan[turn.id] = [replace(turn, usage=usage, recorded_cost=None)]
+                    prev_sim = usage.prompt
+                    continue
+                warm = step.kind not in ("idle-rebuild", "model-switch")
+                visible = max(prev.usage.output - prev.usage.reasoning, 0)
+                summary = replace(
+                    turn,
+                    id=f"{turn.id}#compact",
+                    usage=Usage(
+                        input=visible + self.instruction_tokens + (0 if warm else prev_sim),
+                        cache_read=prev_sim if warm else 0,
+                        output=self.summary_tokens,
+                    ),
+                    timestamp=turn.timestamp - timedelta(milliseconds=1)
+                    if turn.timestamp
+                    else None,
+                    recorded_cost=None,
+                    tool_results=(),
+                )
+                tail = max(u.prompt - prev.usage.prompt, 0)
+                new_prompt = min(opening + self.summary_tokens + tail, u.prompt - removed)
+                read = min(opening, new_prompt) if warm else 0
+                inp = min(u.input, new_prompt - read)
+                rest = new_prompt - read - inp
+                usage = Usage(
+                    input=inp if ttl else inp + rest,
+                    output=u.output,
+                    cache_read=read,
+                    cache_writes={ttl: rest} if ttl else {},
+                    reasoning=u.reasoning,
+                )
+                plan[turn.id] = [summary, replace(turn, usage=usage, recorded_cost=None)]
+                removed = u.prompt - new_prompt
+                prev_sim = new_prompt
+                self.compactions += 1
+        return plan
+
+    def __call__(self, session: Session, turn: Turn) -> Turn | list[Turn]:
+        result = _planned(self._plans, session, self._plan).get(turn.id)
+        if result is None:
+            return turn
+        return result[0] if len(result) == 1 else result
+
+
+def _shrink(u: Usage, amount: int, ttl: str | None) -> Usage:
+    """``u`` with ``amount`` tokens of old history removed: cached prefix first."""
+    if amount <= 0:
+        return u
+    buckets = [u.cache_read, u.cache_write, u.input]
+    _take(amount, buckets, (0, 1, 2))
+    read, writes, inp = buckets
+    return Usage(
+        input=inp,
+        output=u.output,
+        cache_read=read,
+        cache_writes=_rescale(u.cache_writes, writes, ttl or "5m"),
+        reasoning=u.reasoning,
+    )
