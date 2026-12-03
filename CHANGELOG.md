@@ -4,6 +4,15 @@ All notable changes to rebill. The `--json` output follows its own `format`
 number, described in [docs/json.md](docs/json.md); a change to it is called out
 here.
 
+## 0.1.3 (unreleased)
+
+- Claude Code: a response copied into another session's transcript (a fork or a
+  resumed session that rewrites `sessionId`) is billed once, in the session
+  whose file is older.
+- DeepSeek Harness: the same session copied into another directory is billed
+  once.
+- Z.ai's `glm-5.3-flash` price is in the bundled table.
+
 ## 0.1.2 (2026-12-03)
 
 - DeepSeek Harness (`dsh`) session logs are read from `~/.dsh/sessions` (or

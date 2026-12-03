@@ -247,6 +247,8 @@ def load(paths: Iterable[str | Path] | None = None) -> Loaded:
 
     files = session_files(default_paths() if paths is None else paths)
     result = Loaded()
+    by_id: dict[str, Session] = {}
+    seen_turns: dict[str, set[str]] = {}
     for path in files:
         try:
             records = list(read_records(path))
@@ -263,8 +265,23 @@ def load(paths: Iterable[str | Path] | None = None) -> Loaded:
             continue
         result.files += 1
         session = _read_session(path, records, result)
-        if session is not None and session.turns:
+        if session is None or not session.turns:
+            continue
+        # The same session copied into another directory (a backup, a moved
+        # project) is one session: its requests are counted once.
+        known = by_id.get(session.id)
+        if known is None:
+            by_id[session.id] = session
+            seen_turns[session.id] = {t.id for t in session.turns}
             result.sessions.append(session)
+            continue
+        known.sources.extend(src for src in session.sources if src not in known.sources)
+        for turn in session.turns:
+            if turn.id in seen_turns[session.id]:
+                result.duplicate_records += 1
+                continue
+            seen_turns[session.id].add(turn.id)
+            known.turns.append(turn)
     return result
 
 

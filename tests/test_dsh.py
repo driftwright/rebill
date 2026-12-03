@@ -102,3 +102,16 @@ def test_compressed_log_without_decoder_is_reported(monkeypatch):
     loaded = load_any([ROOT / "--work--" / "compressed"])
     assert loaded.sessions == []
     assert any("Zstandard" in w for w in loaded.warnings)
+
+
+def test_copied_session_in_another_directory_is_counted_once(tmp_path):
+    src = ROOT / "--w--" / "retry" / "session.v4.jsonl"
+    for project in ("--p1--", "--p2--"):
+        d = tmp_path / project / "retry-test"
+        d.mkdir(parents=True)
+        (d / "session.v4.jsonl").write_text(src.read_text())
+    loaded = load_any([tmp_path])
+    assert len(loaded.sessions) == 1
+    assert len(loaded.sessions[0].turns) == 3
+    assert len(loaded.sessions[0].sources) == 2
+    assert loaded.duplicate_records >= 3

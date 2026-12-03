@@ -102,14 +102,34 @@ def _merge(a: Usage, b: Usage) -> Usage:
     )
 
 
+def _oldest_first(files: Iterable[Path]) -> list[Path]:
+    """Transcripts oldest first, so a fork is read after the session it copied.
+
+    A forked or resumed session's file can begin with a copy of another session's
+    lines. Billing each response where it first appears then puts the copied
+    history in the original session. Ties fall back to the path order.
+    """
+
+    def key(path: Path) -> tuple[float, str]:
+        try:
+            return (path.stat().st_mtime, str(path))
+        except OSError:
+            return (0.0, str(path))
+
+    return sorted(files, key=key)
+
+
 def load(paths: Iterable[str | Path] | None = None) -> Loaded:
     """Read Claude Code transcripts from files or directories (default: local install)."""
-    files = list(iter_jsonl_files(default_paths() if paths is None else paths))
+    files = _oldest_first(iter_jsonl_files(default_paths() if paths is None else paths))
     result = Loaded(files=len(files))
     sessions: dict[str, Session] = {}
     turns: dict[str, dict[str, Turn]] = {}
     # Tool results seen since the last request, per (session, thread).
     pending: dict[tuple[str, str], list[int]] = {}
+    # Where each response was first billed: a forked or resumed session's file can
+    # start with a copy of another session's lines, same message.id and usage.
+    owner: dict[str, str] = {}
 
     for path in files:
         is_subagent_file = path.parent.name == "subagents" or path.name.startswith("agent-")
@@ -164,6 +184,10 @@ def load(paths: Iterable[str | Path] | None = None) -> Loaded:
                 mode=anthropic_mode(raw_usage.get("service_tier"), raw_usage.get("speed")),
                 geo=geo_of(raw_usage.get("inference_geo")),
             )
+            first = owner.setdefault(key, session_id)
+            if first != session_id:
+                result.duplicate_records += 1
+                session_id = first
             seen = turns[session_id].get(key)
             if seen is None:
                 results = pending.pop((session_id, thread), [])

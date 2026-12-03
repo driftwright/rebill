@@ -180,3 +180,51 @@ def test_cache_write_split_follows_the_larger_snapshot():
     split = Usage(cache_writes={"5m": 2000, "1h": 8000})
     assert _merge(flat, split).cache_writes == {"5m": 2000, "1h": 8000}
     assert _merge(split, flat).cache_writes == {"5m": 2000, "1h": 8000}
+
+
+def _fork_line(session, mid, ts, uuid):
+    return json.dumps(
+        {
+            "sessionId": session,
+            "cwd": "/home/dev/app",
+            "type": "assistant",
+            "uuid": uuid,
+            "timestamp": ts,
+            "requestId": f"req_{mid}",
+            "message": {
+                "id": mid,
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-sonnet-4-6",
+                "content": [{"type": "text", "text": "..."}],
+                "usage": {"input_tokens": 10, "cache_read_input_tokens": 1000, "output_tokens": 50},
+            },
+        }
+    )
+
+
+def test_fork_copy_of_parent_history_is_billed_once_in_the_parent(tmp_path):
+    import os
+
+    parent = tmp_path / "z-parent.jsonl"
+    fork = tmp_path / "a-fork.jsonl"  # sorts before the parent by name
+    parent.write_text(
+        _fork_line("parent", "msg_1", "2026-12-04T08:00:00Z", "u1")
+        + "\n"
+        + _fork_line("parent", "msg_2", "2026-12-04T08:01:00Z", "u2")
+        + "\n"
+    )
+    # The fork's file starts with the parent's lines, sessionId rewritten to the fork.
+    fork.write_text(
+        _fork_line("fork", "msg_1", "2026-12-04T08:00:00Z", "u1")
+        + "\n"
+        + _fork_line("fork", "msg_2", "2026-12-04T08:01:00Z", "u2")
+        + "\n"
+        + _fork_line("fork", "msg_3", "2026-12-04T08:10:00Z", "u3")
+        + "\n"
+    )
+    os.utime(parent, (1_000_000, 1_000_000))
+    os.utime(fork, (2_000_000, 2_000_000))
+    sessions = {s.id: s for s in claude_code.load([tmp_path]).sessions}
+    assert sorted(t.id for t in sessions["parent"].turns) == ["msg_1", "msg_2"]
+    assert [t.id for t in sessions["fork"].turns] == ["msg_3"]
