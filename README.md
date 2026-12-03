@@ -23,10 +23,10 @@ Example output in this README uses illustrative numbers. For real output of
 ## Install
 
 ```bash
-pip install git+https://github.com/driftwright/rebill
+pip install rebill
 ```
 
-Not on PyPI yet. Python 3.10+, no runtime dependencies beyond `tomli` on Python 3.10. Nothing leaves your machine: `rebill`
+Python 3.10+, no runtime dependencies beyond `tomli` on Python 3.10. Nothing leaves your machine: `rebill`
 reads local files and makes no network calls.
 
 ## Bill what happened
@@ -302,7 +302,7 @@ the increase passes `--max-increase` (in percent, default 10) and 0 otherwise.
 - `--format markdown` writes a table for a job summary; `--json` for scripts.
 
 ```yaml
-- run: pip install git+https://github.com/driftwright/rebill
+- run: pip install rebill
 - run: rebill gate baseline/ runs/ --confident --format markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 

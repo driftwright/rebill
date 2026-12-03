@@ -4,6 +4,8 @@ All notable changes to rebill. The `--json` output follows its own `format`
 number, described in [docs/json.md](docs/json.md); a change to it is called out
 here.
 
+## 0.1.1 (unreleased)
+
 ## 0.1.0 (2026-12-03)
 
 First release.
