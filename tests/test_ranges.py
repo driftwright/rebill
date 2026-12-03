@@ -96,3 +96,92 @@ def test_compare_json_carries_a_range_per_scenario(fixtures, capsys):
     assert all(sc["range"]["low"] <= sc["range"]["high"] for sc in doc["scenarios"])
     assert main(["compare", str(fixtures), "--sweep", "cache_ttl=5m,1h", "--json"]) == 0
     assert all(sc["range"] is None for sc in json.loads(capsys.readouterr().out)["scenarios"])
+
+
+def _requests(capsys) -> int:
+    return json.loads(capsys.readouterr().out)["total"]["requests"]
+
+
+def test_cli_until_is_inclusive(fixtures, capsys):
+    root = str(fixtures)
+    assert main(["bill", root, "--json"]) == 0
+    everything = _requests(capsys)
+    assert main(["bill", root, "--until", "2026-11-29", "--json"]) == 0
+    before = _requests(capsys)
+    assert main(["bill", root, "--since", "2026-11-30", "--json"]) == 0
+    after = _requests(capsys)
+    assert 0 < before < everything and before + after == everything
+    assert main(["bill", root, "--since", "2026-11-29", "--until", "2026-11-29", "--json"]) == 0
+    one_day = _requests(capsys)
+    assert main(["bill", root, "--until", "2026-11-28", "--json"]) == 0
+    assert one_day + _requests(capsys) == before
+
+
+def test_cli_rejects_a_window_that_ends_before_it_starts(fixtures, capsys):
+    assert main(["bill", str(fixtures), "--since", "2026-12-02", "--until", "2026-12-01"]) == 2
+    assert "--until 2026-12-01 is before --since 2026-12-02" in capsys.readouterr().err
+
+
+def test_gate_compares_two_days_of_one_store(fixtures, capsys):
+    root = str(fixtures)
+    code = main(
+        [
+            "gate",
+            root,
+            root,
+            "--before-since",
+            "2026-11-29",
+            "--before-until",
+            "2026-11-29",
+            "--after-since",
+            "2026-11-30",
+            "--after-until",
+            "2026-11-30",
+            "--min-sessions",
+            "1",
+            "--json",
+        ]
+    )
+    assert code in (0, 1)
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["sides"]["before"]["requests"] == 4
+    assert doc["sides"]["after"]["requests"] == 24
+
+
+def test_gate_names_the_window_when_a_side_is_empty(fixtures, capsys):
+    root = str(fixtures)
+    assert main(["gate", root, root, "--before-since", "2027-01-01"]) == 2
+    assert "from 2027-01-01" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["{bad", '{"models": {"x": 5}}', "[1, 2]", '{"schema": 2, "models": {}}'],
+)
+def test_cli_bad_price_file_is_a_clean_error(fixtures, tmp_path, capsys, content):
+    prices = tmp_path / "prices.json"
+    prices.write_text(content)
+    assert main(["bill", str(fixtures), "--prices", str(prices)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith(f"Can't read the price table {prices}:")
+    assert "Traceback" not in err
+
+
+def test_cli_missing_price_file_is_a_clean_error(fixtures, tmp_path, capsys):
+    missing = tmp_path / "nope.json"
+    assert main(["whatif", str(fixtures), "--model", "gpt-5", "--prices", str(missing)]) == 2
+    assert "No such file or directory" in capsys.readouterr().err
+
+
+def test_cli_unwritable_report_is_a_clean_error(fixtures, tmp_path, capsys):
+    target = tmp_path / "missing-dir" / "report.html"
+    assert main(["report", str(fixtures), "--format", "html", "-o", str(target)]) == 2
+    assert f"Can't write the report to {target}" in capsys.readouterr().err
+
+
+def test_cli_file_that_is_not_a_database(tmp_path, capsys):
+    fake = tmp_path / "opencode.db"
+    fake.write_text("not a database")
+    assert main(["bill", str(fake)]) == 2
+    err = capsys.readouterr().err
+    assert "Can't read an OpenCode database" in err and "Traceback" not in err

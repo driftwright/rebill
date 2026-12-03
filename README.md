@@ -2,6 +2,8 @@
 
 Re-bill coding-agent sessions from the transcripts they already leave on disk.
 
+**New here? Start with the [5-minute quickstart](docs/quickstart.md).**
+
 Usage dashboards tell you what your Claude Code or Codex sessions cost. `rebill`
 is for the next question: **what would the same work have cost under a different
 setup?** Another model for the main thread, a cheaper one for subagents, a
@@ -51,7 +53,8 @@ With no paths, `rebill` reads `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`),
 `~/.gemini/tmp/*/chats` (or under `$GEMINI_CLI_HOME`), and Copilot CLI's
 `~/.copilot/session-state` (or `$COPILOT_HOME`). Pass files or directories to
 read something else; the format is detected per file. Group with `--by
-session|model|day|agent|mode|total`, filter with `--since YYYY-MM-DD`, and add
+session|model|day|agent|mode|total`, filter with `--since YYYY-MM-DD` and
+`--until YYYY-MM-DD` (inclusive, UTC days), and add
 `--json` for scripts.
 
 ## Ask what it would have cost
@@ -300,6 +303,9 @@ the increase passes `--max-increase` (in percent, default 10) and 0 otherwise.
   moved: each model's (or agent's) cost on each side divided by that side's
   session count, so the rows add up to the change in the mean.
 - `--format markdown` writes a table for a job summary; `--json` for scripts.
+- When both sides live in one store, `--before-since`, `--before-until`,
+  `--after-since` and `--after-until` narrow each side to a range of UTC days, so
+  two days in OpenCode's database can be compared in place.
 
 ```yaml
 - run: pip install rebill

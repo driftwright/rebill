@@ -6,6 +6,17 @@ here.
 
 ## 0.1.1 (unreleased)
 
+- `--until YYYY-MM-DD` on `bill`, `whatif`, `compare`, `report` and `check`,
+  next to `--since`; both ends are inclusive UTC days.
+- `gate` takes `--before-since`, `--before-until`, `--after-since` and
+  `--after-until`, so two days in one store (for example OpenCode's database)
+  can be compared without copying files.
+- A missing or malformed `--prices` file, an unwritable `-o` or
+  `--infer-prices` path, and a file that isn't an OpenCode database now print a
+  one-line error and exit 2 instead of a traceback.
+- New [quickstart](docs/quickstart.md) for setting up a day of many agent
+  sessions, linked from the README.
+
 ## 0.1.0 (2026-12-03)
 
 First release.

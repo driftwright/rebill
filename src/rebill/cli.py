@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
 from collections.abc import Sequence
 from datetime import date
@@ -33,9 +34,32 @@ from rebill.sizing import calibrate
 from rebill.timeline import KINDS, TTL_SECONDS, threads
 
 
+class InputError(Exception):
+    """A file the user named can't be read or isn't what it should be."""
+
+
 def _book(path: str | None) -> PriceBook:
     book = PriceBook.default()
-    return book.merged(PriceBook.load(path)) if path else book
+    if not path:
+        return book
+    try:
+        extra = PriceBook.load(path)
+    except (OSError, ValueError) as exc:
+        raise InputError(f"Can't read the price table {path}: {_why(exc)}") from None
+    except (TypeError, KeyError, AttributeError) as exc:
+        raise InputError(
+            f"Can't read the price table {path}: not in the price table format"
+            f" (see `rebill check --infer-prices` or the bundled table; {exc})"
+        ) from None
+    return book.merged(extra)
+
+
+def _why(exc: Exception) -> str:
+    if isinstance(exc, OSError) and exc.strerror:
+        return exc.strerror
+    if isinstance(exc, json.JSONDecodeError):
+        return f"not valid JSON ({exc.msg}, line {exc.lineno})"
+    return str(exc) or type(exc).__name__
 
 
 def _tokens(n: int) -> str:
@@ -67,12 +91,44 @@ def token_count(text: str) -> int:
         raise argparse.ArgumentTypeError(str(exc)) from None
 
 
-def _filter(sessions: list[Session], since: date | None) -> list[Session]:
-    if since is None:
+def _filter(
+    sessions: list[Session], since: date | None, until: date | None = None
+) -> list[Session]:
+    """Keep requests dated ``since`` to ``until`` (UTC days, both inclusive).
+
+    Requests without a timestamp are kept, as they can't be placed on a day.
+    """
+    if since is None and until is None:
         return sessions
     for s in sessions:
-        s.turns = [t for t in s.turns if t.timestamp is None or t.timestamp.date() >= since]
+        s.turns = [
+            t
+            for t in s.turns
+            if t.timestamp is None
+            or (
+                (since is None or t.timestamp.date() >= since)
+                and (until is None or t.timestamp.date() <= until)
+            )
+        ]
     return [s for s in sessions if s.turns]
+
+
+def _window_text(args: argparse.Namespace, side: str = "") -> str:
+    since, until = getattr(args, f"{side}since"), getattr(args, f"{side}until")
+    parts = [f"from {since}" if since else "", f"to {until}" if until else ""]
+    parts = [p for p in parts if p]
+    return ", " + " ".join(parts) if parts else ""
+
+
+def _window(args: argparse.Namespace, side: str = "") -> tuple[date | None, date | None]:
+    since = getattr(args, f"{side}since")
+    until = getattr(args, f"{side}until")
+    if since and until and until < since:
+        raise InputError(
+            f"--{side.replace('_', '-')}until {until} is before --"
+            f"{side.replace('_', '-')}since {since}."
+        )
+    return since, until
 
 
 def _table(lines: list[Line], total: Line, group: str) -> str:
@@ -142,7 +198,7 @@ def cmd_bill(args: argparse.Namespace) -> int:
     book = _book(args.prices)
     agents = tuple(args.agent) if args.agent else AGENTS
     loaded = load_any(args.paths or None, agents=agents)
-    sessions = _filter(loaded.sessions, args.since)
+    sessions = _filter(loaded.sessions, *_window(args))
     if not sessions:
         print("No sessions found.", file=sys.stderr)
         return 1
@@ -249,7 +305,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     described = settings.describe(include_model=False)
     agents = tuple(args.agent) if args.agent else AGENTS
     loaded = load_any(args.paths or None, agents=agents)
-    sessions = _filter(loaded.sessions, args.since)
+    sessions = _filter(loaded.sessions, *_window(args))
     if not sessions:
         print("No sessions found.", file=sys.stderr)
         return 1
@@ -334,7 +390,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
             print(f"{sc.name}: no price for {sc.settings.model!r}.", file=sys.stderr)
             return 2
     agents = tuple(args.agent) if args.agent else AGENTS
-    sessions = _filter(load_any(args.paths or None, agents=agents).sessions, args.since)
+    sessions = _filter(load_any(args.paths or None, agents=agents).sessions, *_window(args))
     if not sessions:
         print("No sessions found.", file=sys.stderr)
         return 1
@@ -428,7 +484,7 @@ def cmd_report(args: argparse.Namespace) -> int:
         print(f"No price for {args.model!r}; add it with --prices FILE.", file=sys.stderr)
         return 2
     agents = tuple(args.agent) if args.agent else AGENTS
-    sessions = _filter(load_any(args.paths or None, agents=agents).sessions, args.since)
+    sessions = _filter(load_any(args.paths or None, agents=agents).sessions, *_window(args))
     if not sessions:
         print("No sessions found.", file=sys.stderr)
         return 1
@@ -441,8 +497,11 @@ def cmd_report(args: argparse.Namespace) -> int:
     )
     text = render(report, args.format)
     if args.output:
-        with open(args.output, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
+        try:
+            with open(args.output, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+        except OSError as exc:
+            raise InputError(f"Can't write the report to {args.output}: {_why(exc)}") from None
         print(f"Wrote {args.output}.", file=sys.stderr)
     else:
         sys.stdout.write(text)
@@ -511,11 +570,15 @@ def _md_cell(text: str) -> str:
 def cmd_gate(args: argparse.Namespace) -> int:
     book = _book(args.prices)
     agents = tuple(args.agent) if args.agent else AGENTS
-    before = load_any([args.before], agents=agents).sessions
-    after = load_any([args.after], agents=agents).sessions
+    before = _filter(load_any([args.before], agents=agents).sessions, *_window(args, "before_"))
+    after = _filter(load_any([args.after], agents=agents).sessions, *_window(args, "after_"))
     for name, found in (("before", before), ("after", after)):
         if not found:
-            print(f"No sessions found in the {name} set ({getattr(args, name)}).", file=sys.stderr)
+            where = _window_text(args, f"{name}_")
+            print(
+                f"No sessions found in the {name} set ({getattr(args, name)}{where}).",
+                file=sys.stderr,
+            )
             return 2
     verdict = gate(
         before,
@@ -637,13 +700,18 @@ def cmd_check(args: argparse.Namespace) -> int:
     book = _book(args.prices)
     agents = tuple(args.agent) if args.agent else AGENTS
     loaded = load_any(args.paths or None, agents=agents)
-    sessions = _filter(loaded.sessions, args.since)
+    sessions = _filter(loaded.sessions, *_window(args))
     checks = check(sessions, book, worst=args.worst)
     if args.infer_prices:
         doc = price_table(checks, as_of=date.today().isoformat())
-        with open(args.infer_prices, "w", encoding="utf-8") as fh:
-            json.dump(doc, fh, indent=1)
-            fh.write("\n")
+        try:
+            with open(args.infer_prices, "w", encoding="utf-8") as fh:
+                json.dump(doc, fh, indent=1)
+                fh.write("\n")
+        except OSError as exc:
+            raise InputError(
+                f"Can't write inferred prices to {args.infer_prices}: {_why(exc)}"
+            ) from None
     if args.json:
         out = []
         for mc in checks:
@@ -767,7 +835,6 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("paths", nargs="*", help="transcript files or directories (default: local)")
     b.add_argument("--by", choices=GROUPS, default="session", help="group rows by")
     b.add_argument("--agent", action="append", choices=AGENTS)
-    b.add_argument("--since", type=date.fromisoformat, help="only requests on/after YYYY-MM-DD")
     b.add_argument("--prices", help="JSON price table merged over the bundled one")
     b.add_argument("--top", type=int, help="show only the N most expensive rows")
     b.add_argument("--json", action="store_true", help="machine-readable output")
@@ -778,7 +845,6 @@ def build_parser() -> argparse.ArgumentParser:
     _whatif_options(w)
     w.add_argument("--by", choices=GROUPS, default="total", help="group rows by")
     w.add_argument("--agent", action="append", choices=AGENTS)
-    w.add_argument("--since", type=date.fromisoformat, help="only requests on/after YYYY-MM-DD")
     w.add_argument("--prices", help="JSON price table merged over the bundled one")
     w.add_argument("--top", type=int, help="show only the N most expensive rows")
     w.add_argument("--json", action="store_true", help="machine-readable output")
@@ -794,7 +860,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="one scenario per value, e.g. compact-at=60k,100k (repeat to cross)",
     )
     cp.add_argument("--agent", action="append", choices=AGENTS)
-    cp.add_argument("--since", type=date.fromisoformat, help="only requests on/after YYYY-MM-DD")
     cp.add_argument("--prices", help="JSON price table merged over the bundled one")
     cp.add_argument("--json", action="store_true", help="machine-readable output")
     cp.set_defaults(func=cmd_compare)
@@ -807,7 +872,6 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--top", type=int, default=20, help="sessions to detail (default 20; 0 = all)")
     _whatif_options(rp)
     rp.add_argument("--agent", action="append", choices=AGENTS)
-    rp.add_argument("--since", type=date.fromisoformat, help="only requests on/after YYYY-MM-DD")
     rp.add_argument("--prices", help="JSON price table merged over the bundled one")
     rp.set_defaults(func=cmd_report)
 
@@ -830,6 +894,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     g.add_argument("--allow-unpriced", action="store_true", help="judge even with unpriced models")
     g.add_argument("--format", choices=("text", "markdown"), default="text")
+    for side in ("before", "after"):
+        g.add_argument(
+            f"--{side}-since",
+            type=date.fromisoformat,
+            metavar="YYYY-MM-DD",
+            help=f"only requests on/after this day (UTC) in the {side} set",
+        )
+        g.add_argument(
+            f"--{side}-until",
+            type=date.fromisoformat,
+            metavar="YYYY-MM-DD",
+            help=f"only requests on/before this day (UTC) in the {side} set",
+        )
     g.add_argument("--agent", action="append", choices=AGENTS)
     g.add_argument("--prices", help="JSON price table merged over the bundled one")
     g.add_argument("--json", action="store_true", help="machine-readable output")
@@ -845,7 +922,6 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("check", help="compare prices with costs the agents recorded")
     c.add_argument("paths", nargs="*", help="transcript files or directories (default: local)")
     c.add_argument("--agent", action="append", choices=AGENTS)
-    c.add_argument("--since", type=date.fromisoformat, help="only requests on/after YYYY-MM-DD")
     c.add_argument("--prices", help="JSON price table merged over the bundled one")
     c.add_argument("--worst", type=int, default=3, help="disagreeing requests to list per model")
     c.add_argument(
@@ -858,12 +934,26 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("model", nargs="?", help="filter by model id substring")
     pr.add_argument("--prices", help="JSON price table merged over the bundled one")
     pr.set_defaults(func=cmd_prices)
+    for sub_ in (b, w, cp, rp, c):
+        sub_.add_argument(
+            "--since", type=date.fromisoformat, help="only requests on/after YYYY-MM-DD (UTC)"
+        )
+        sub_.add_argument(
+            "--until", type=date.fromisoformat, help="only requests on/before YYYY-MM-DD (UTC)"
+        )
     return p
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except InputError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    except sqlite3.DatabaseError as exc:
+        print(f"Can't read an OpenCode database: {exc}.", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
