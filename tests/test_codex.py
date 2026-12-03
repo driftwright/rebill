@@ -52,3 +52,33 @@ def test_tool_output_text_shapes():
     assert codex._tool_output_text({"output": "[1, 2]"}) == "[1, 2]"
     assert codex._tool_output_text({"output": [{"type": "input_text", "text": "a"}]}) == "a"
     assert codex._tool_output_text({"output": {"content": "c"}}) == "c"
+
+
+def test_service_tier_from_thread_settings_applies_until_changed(tmp_path):
+    import json
+
+    def tokens(n):
+        usage = {"input_tokens": 100 * n, "output_tokens": 10 * n, "total_tokens": 110 * n}
+        return {"type": "token_count", "info": {"total_token_usage": usage}}
+
+    def settings(tier=None):
+        snap = {"model": "gpt-5.4", "model_provider_id": "openai"}
+        if tier:
+            snap["service_tier"] = tier
+        return {"type": "thread_settings_applied", "thread_settings": snap}
+
+    events = [
+        {"type": "session_meta", "payload": {"id": "tiers", "cwd": "/w"}},
+        {"type": "event_msg", "payload": tokens(1)},
+        {"type": "event_msg", "payload": settings("priority")},
+        {"type": "event_msg", "payload": tokens(2)},
+        {"type": "event_msg", "payload": settings("flex")},
+        {"type": "event_msg", "payload": tokens(3)},
+        {"type": "event_msg", "payload": settings()},
+        {"type": "event_msg", "payload": tokens(4)},
+    ]
+    path = tmp_path / "rollout-tiers.jsonl"
+    path.write_text("\n".join(json.dumps(e) for e in events) + "\n")
+    (session,) = codex.load([path]).sessions
+    assert [t.mode for t in session.turns] == ["standard", "fast", "flex", "standard"]
+    assert session.turns[1].model == "gpt-5.4"

@@ -6,6 +6,50 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from rebill.model import STANDARD
+
+# Provider wording for how a request was served, mapped onto rebill's modes.
+# Codex calls OpenAI's priority processing "fast" (and OpenAI renamed it Fast);
+# "default" and "auto" are standard routing.
+_MODE_WORDS = {
+    "": STANDARD,
+    "standard": STANDARD,
+    "default": STANDARD,
+    "auto": STANDARD,
+    "priority": "fast",
+    "fast": "fast",
+    "flex": "flex",
+    "batch": "batch",
+    "ultrafast": "ultrafast",
+}
+
+
+def openai_mode(tier: Any) -> str:
+    """rebill's mode for an OpenAI service tier; an unknown tier is kept as written."""
+    if not isinstance(tier, str):
+        return STANDARD
+    return _MODE_WORDS.get(tier.strip().lower(), tier.strip().lower())
+
+
+def anthropic_mode(service_tier: Any, speed: Any) -> str:
+    """rebill's mode from an Anthropic ``usage``: fast speed wins; batch and priority tiers.
+
+    Anthropic's priority tier is a capacity commitment, not a list price, so it
+    stays ``"priority"`` and is billed at standard rates with a note.
+    """
+    if isinstance(speed, str) and speed.lower() == "fast":
+        return "fast"
+    if isinstance(service_tier, str) and service_tier.lower() in ("batch", "priority"):
+        return service_tier.lower()
+    return STANDARD
+
+
+def geo_of(raw: Any) -> str | None:
+    """Where inference ran, or ``None`` for default routing."""
+    if not isinstance(raw, str) or raw.strip().lower() in ("", "global", "not_available"):
+        return None
+    return raw.strip().lower()
+
 
 def iter_jsonl_files(paths: Iterable[str | Path]) -> Iterator[Path]:
     """Files given directly, plus every ``*.jsonl`` under given directories, sorted."""

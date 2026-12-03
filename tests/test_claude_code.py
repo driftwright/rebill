@@ -66,3 +66,52 @@ def test_tool_results_are_attached_to_the_next_request_of_their_thread(fixtures)
     # 4000 characters and 402 characters, at four characters per token, rounded up.
     assert by_id["msg_02"].tool_results == (1000, 101)
     assert by_id["msg_s1"].tool_results == ()
+
+
+def _assistant(mid, usage, ts="2026-11-30T10:00:00Z", model="claude-opus-5-5"):
+    import json
+
+    return json.dumps(
+        {
+            "sessionId": "s1",
+            "type": "assistant",
+            "timestamp": ts,
+            "message": {"id": mid, "model": model, "usage": usage},
+        }
+    )
+
+
+def test_speed_service_tier_and_geo_set_the_mode(tmp_path):
+    base = {"input_tokens": 10, "output_tokens": 5}
+    lines = [
+        # The first streamed snapshot of msg_f has no speed yet; the merge keeps "fast".
+        _assistant("msg_f", base),
+        _assistant("msg_f", {**base, "speed": "fast", "inference_geo": "us"}),
+        _assistant("msg_b", {**base, "service_tier": "batch"}, "2026-11-30T10:01:00Z"),
+        _assistant("msg_p", {**base, "service_tier": "priority"}, "2026-11-30T10:02:00Z"),
+        _assistant(
+            "msg_s",
+            {**base, "service_tier": "standard", "speed": "standard", "inference_geo": "global"},
+            "2026-11-30T10:03:00Z",
+        ),
+    ]
+    path = tmp_path / "s1.jsonl"
+    path.write_text("\n".join(lines) + "\n")
+    (session,) = claude_code.load([path]).sessions
+    assert [(t.id, t.mode, t.geo) for t in session.turns] == [
+        ("msg_f", "fast", "us"),
+        ("msg_b", "batch", None),
+        ("msg_p", "priority", None),
+        ("msg_s", "standard", None),
+    ]
+
+
+def test_fast_us_request_is_billed_at_fast_rates_times_1_1(tmp_path):
+    from rebill.bill import bill
+    from rebill.pricing import PriceBook
+
+    usage = {"input_tokens": 0, "output_tokens": 1_000_000, "speed": "fast", "inference_geo": "us"}
+    path = tmp_path / "s1.jsonl"
+    path.write_text(_assistant("msg_f", usage) + "\n")
+    _, total = bill(claude_code.load([path]).sessions, PriceBook.default(), group="total")
+    assert round(total.cost.total, 6) == 44.0  # Opus 5.5 fast output is $40/MTok, x1.1

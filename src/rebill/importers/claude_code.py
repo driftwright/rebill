@@ -7,6 +7,10 @@ Summing every line overcounts by the number of blocks. We key requests by
 ``message.id`` (falling back to ``requestId``) and merge repeats field by field,
 keeping the largest count, since streamed snapshots only ever grow.
 
+Each ``usage`` also says how the request was served: ``speed`` (``"fast"`` under
+``/fast``), ``service_tier`` and ``inference_geo`` (``"us"`` for US-only
+inference). These set ``Turn.mode`` and ``Turn.geo``.
+
 Subagent transcripts (``<session>/subagents/agent-*.jsonl``, or lines marked
 ``isSidechain``) carry the parent's ``sessionId`` and are folded into that
 session with ``Turn.sidechain`` set.
@@ -22,14 +26,16 @@ from typing import Any
 
 from rebill.importers import Loaded
 from rebill.importers._common import (
+    anthropic_mode,
     as_int,
     estimate_tokens,
+    geo_of,
     iter_jsonl_files,
     parse_time,
     read_jsonl,
     text_of,
 )
-from rebill.model import Session, Turn, Usage
+from rebill.model import STANDARD, Session, Turn, Usage
 
 AGENT = "claude-code"
 SYNTHETIC_MODEL = "<synthetic>"
@@ -129,15 +135,18 @@ def load(paths: Iterable[str | Path] | None = None) -> Loaded:
                 session.sources.append(str(path))
 
             cost = rec.get("costUSD")
+            raw_usage = msg["usage"]
             turn = Turn(
                 id=key,
                 model=model,
-                usage=_usage(msg["usage"]),
+                usage=_usage(raw_usage),
                 timestamp=parse_time(rec.get("timestamp")),
                 provider="anthropic",
                 sidechain=sidechain,
                 recorded_cost=float(cost) if isinstance(cost, (int, float)) else None,
                 thread=thread,
+                mode=anthropic_mode(raw_usage.get("service_tier"), raw_usage.get("speed")),
+                geo=geo_of(raw_usage.get("inference_geo")),
             )
             seen = turns[session_id].get(key)
             if seen is None:
@@ -153,6 +162,9 @@ def load(paths: Iterable[str | Path] | None = None) -> Loaded:
                 recorded_cost=seen.recorded_cost
                 if seen.recorded_cost is not None
                 else turn.recorded_cost,
+                # Early streamed snapshots can lack the fields; keep whichever has them.
+                mode=seen.mode if seen.mode != STANDARD else turn.mode,
+                geo=seen.geo or turn.geo,
             )
 
     for session_id, session in sessions.items():

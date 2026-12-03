@@ -9,6 +9,12 @@ OpenAI's ``input_tokens`` already includes ``cached_input_tokens``; we split it 
 uncached input and cache reads stay disjoint. Whether ``output_tokens`` includes
 ``reasoning_output_tokens`` is decided per frame from ``total_tokens``.
 
+The service tier is not on each request. Codex writes the thread's settings in
+``thread_settings_applied`` events (``service_tier`` is ``"priority"`` in fast
+mode, ``"flex"`` in flex mode, absent for standard), and every request after one
+is billed in that mode until the next. It is the tier Codex asked for; the
+rollout doesn't say which tier OpenAI actually served.
+
 Tool outputs (``function_call_output`` and friends in ``response_item`` lines) are
 sized and attached to the next request, which is the one that carried them in.
 """
@@ -27,11 +33,12 @@ from rebill.importers._common import (
     as_int,
     estimate_tokens,
     iter_jsonl_files,
+    openai_mode,
     parse_time,
     read_jsonl,
     text_of,
 )
-from rebill.model import Session, Turn, Usage
+from rebill.model import STANDARD, Session, Turn, Usage
 
 AGENT = "codex"
 _FIELDS = ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens")
@@ -91,6 +98,7 @@ def load_file(path: Path) -> Loaded:
     session = Session(id=path.stem, agent=AGENT, sources=[str(path)])
     model = "unknown"
     provider = "openai"
+    mode = STANDARD
     previous_total: dict[str, int] | None = None
     pending: list[int] = []  # tool outputs since the last request; they go into the next one
 
@@ -111,6 +119,11 @@ def load_file(path: Path) -> Loaded:
         elif kind == "turn_context":
             model = payload.get("model") or model
             session.cwd = session.cwd or payload.get("cwd")
+        elif kind == "event_msg" and payload.get("type") == "thread_settings_applied":
+            settings = payload.get("thread_settings")
+            if isinstance(settings, Mapping):
+                mode = openai_mode(settings.get("service_tier"))
+                model = settings.get("model") or model
         elif kind == "event_msg" and payload.get("type") == "token_count":
             info = payload.get("info")
             if not isinstance(info, Mapping):
@@ -135,6 +148,7 @@ def load_file(path: Path) -> Loaded:
                     timestamp=parse_time(rec.get("timestamp")),
                     provider=provider,
                     tool_results=tuple(pending),
+                    mode=mode,
                 )
             )
             pending = []
