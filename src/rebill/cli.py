@@ -15,6 +15,7 @@ from rebill.importers import AGENTS, Loaded, load_any
 from rebill.model import Session
 from rebill.policies import SCOPES, CacheTTL, Chain, SwapModel, ToolOutputCap
 from rebill.pricing import PriceBook
+from rebill.sizing import calibrate
 from rebill.timeline import KINDS, TTL_SECONDS, threads
 
 
@@ -301,6 +302,12 @@ def cmd_timeline(args: argparse.Namespace) -> int:
     print("\n".join(out))
     print()
     print(", ".join(f"{n} {k}" for k, n in counts.items() if n))
+    cal = calibrate(session)
+    if cal.calibrated:
+        print(
+            f"Tool output sizes: real prompt growth is x{cal.factor:.2f} the text estimate"
+            f" (median of {cal.samples} tool steps)."
+        )
     if counts["idle-rebuild"]:
         print(
             f"Cache writes on idle rebuilds: {_money(idle_cost)}. Try: rebill whatif --cache-ttl 1h"

@@ -33,14 +33,12 @@ CLI usable at every step. Order is the current plan, not a promise.
 - [x] **M12 Tool-output cap policy.** `whatif --cap-tool-output N` on Claude Code
   transcripts: the excess leaves the first request's new tokens and every later
   cached prefix until compaction. Policies chain on rewritten sessions.
+- [x] **M11 Tool-output sizing.** Tool results sized for Claude Code, Codex and
+  OpenCode and attached to the request that carried them in; the chars/4 estimate
+  is corrected per session from real prompt growth (`rebill.sizing`).
 
 ## Next
 
-- [ ] **M11 Prompt reconstruction.** Rebuild each request's prompt as layers (system
-  and tools, conversation, tool results) from transcript content, with token
-  estimates scaled per session to match the recorded prompt sizes. (Tool-result
-  sizes are recorded for Claude Code; Codex and OpenCode, and per-session
-  calibration of the chars/4 estimate, remain.)
 - [ ] **M13 Compaction policy.** `whatif --compact-at N`: compact when the prompt
   crosses N tokens. Charges the summary request and the rebuild after it, and
   reports how many compactions and how much context they would have cut.

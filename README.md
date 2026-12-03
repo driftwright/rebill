@@ -11,8 +11,8 @@ number traces back to a request in a transcript and a dated line in a price
 table.
 
 Status: early development. Billing, model swaps, cache-lifetime replays and
-tool-output caps work today (Claude Code, Codex CLI and OpenCode, with tool-output
-caps on Claude Code so far); compaction policies are next. See [ROADMAP.md](ROADMAP.md).
+tool-output caps work today for Claude Code, Codex CLI and OpenCode; compaction
+policies are next. See [ROADMAP.md](ROADMAP.md).
 
 Example output in this README uses illustrative numbers.
 
@@ -117,9 +117,15 @@ A large tool result (a full file read, a long test log) is written to the cache
 once and then read back by every later request in the thread until the
 conversation is compacted. `--cap-tool-output N` replays the thread as if each
 result had been cut to N tokens and removes the excess from all of those
-requests. Result sizes are estimated from the transcript text, and the replay
-doesn't add the requests an agent might make to recover truncated output, so
-read the saving as an upper bound.
+requests. It works on Claude Code, Codex and OpenCode transcripts.
+
+Result sizes start as a text estimate (four characters per token) and are then
+corrected per session: in a tool loop the real prompt grows by about the previous
+response plus the tool output, so the median ratio of real growth to estimated
+size over a session's tool steps gives its correction factor (`rebill timeline`
+prints it). On one real OpenCode history of 350 sessions the factor was 1.18
+(quartiles 1.10 to 1.29). The replay doesn't add the requests an agent might make
+to recover truncated output, so read the saving as an upper bound.
 
 ## How it counts
 

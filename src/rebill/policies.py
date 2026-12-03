@@ -189,12 +189,14 @@ class ToolOutputCap:
 
     Held fixed: the requests themselves. A truncated result might have made the
     agent call another tool or read the file again; that cost is not modelled.
-    Sizes are estimated from the transcript text, so treat the saving as
-    approximate.
+    Sizes are estimated from the transcript text and, when the session has
+    enough tool-loop steps, corrected by :func:`rebill.sizing.calibrate` against
+    its real prompt growth (``calibrate=False`` uses the raw estimate).
     """
 
     cap: int
     compaction_drop: float = 0.6
+    calibrate: bool = True
     _plans: dict = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
@@ -202,8 +204,11 @@ class ToolOutputCap:
             raise ValueError("cap must not be negative")
 
     def _plan(self, session: Session) -> dict[str, Turn]:
+        from rebill.sizing import calibrated
         from rebill.timeline import threads
 
+        sized = calibrated(session)[0] if self.calibrate else session
+        sizes = {t.id: t.tool_results for t in sized.turns}
         plan: dict[str, Turn] = {}
         for steps in threads(session).values():
             carried = 0
@@ -212,7 +217,7 @@ class ToolOutputCap:
                 prev = step.previous
                 if prev is not None and u.prompt < prev.usage.prompt * self.compaction_drop:
                     carried = 0  # compacted: earlier tool results are no longer in the prompt
-                fresh = sum(max(size - self.cap, 0) for size in turn.tool_results)
+                fresh = sum(max(size - self.cap, 0) for size in sizes[turn.id])
                 if not carried and not fresh:
                     continue
                 writes = u.cache_write
