@@ -2,6 +2,6 @@
 
 from rebill.model import Session, Turn, Usage
 
-__version__ = "0.1.2"
+__version__ = "0.1.3.dev0"
 
 __all__ = ["Session", "Turn", "Usage", "__version__"]
