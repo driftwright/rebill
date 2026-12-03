@@ -8,5 +8,6 @@
    change log.
 4. Push and wait for CI, including the `package` job, which builds the sdist and
    wheel, runs `twine check` and smoke-tests the installed wheel.
-5. Tag `vX.Y.Z`, build with `python -m build`, upload with `twine upload dist/*`.
+5. Tag `vX.Y.Z`. The `release` workflow builds the package, checks that the
+   tag matches the version, and publishes to PyPI from the `pypi` environment.
 6. Set `__version__` to the next `.dev0`.
