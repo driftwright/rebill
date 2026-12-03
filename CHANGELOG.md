@@ -4,7 +4,7 @@ All notable changes to rebill. The `--json` output follows its own `format`
 number, described in [docs/json.md](docs/json.md); a change to it is called out
 here.
 
-## 0.1.2 (unreleased)
+## 0.1.2 (2026-12-03)
 
 - DeepSeek Harness (`dsh`) session logs are read from `~/.dsh/sessions` (or
   `$DSH_HOME`), plain or Zstandard-compressed, including older log formats and
