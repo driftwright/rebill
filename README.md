@@ -14,6 +14,8 @@ Status: early development. Billing, model swaps and cache-lifetime replays work
 today for Claude Code, Codex CLI and OpenCode; compaction and tool-output
 policies are next. See [ROADMAP.md](ROADMAP.md).
 
+Example output in this README uses illustrative numbers.
+
 ## Install
 
 ```bash
@@ -24,8 +26,6 @@ Python 3.10+, no runtime dependencies. Nothing leaves your machine: `rebill`
 reads local files and makes no network calls.
 
 ## Bill what happened
-
-(Example output below; the numbers are illustrative.)
 
 ```console
 $ rebill bill --by model
