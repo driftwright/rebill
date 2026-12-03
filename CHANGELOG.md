@@ -33,7 +33,8 @@ First release.
 ### Prices
 
 - Bundled, dated, sourced price table for Anthropic, OpenAI and Google models,
-  including long-context tiers and per-model fast and ultrafast rates.
+  including long-context tiers, per-model fast and ultrafast rates, OpenAI's pro
+  models, and Gemini's per-model batch and flex rates.
 - `scripts/check_prices.py` compares it with the providers' pricing pages; a
   weekly workflow runs it.
 

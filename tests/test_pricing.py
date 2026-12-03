@@ -222,3 +222,17 @@ def test_pro_models_have_no_cache_discount_and_their_own_long_tier():
     assert long.output == pytest.approx(270)
     assert book.cost(Usage(output=1_000_000), "gpt-5-pro").output == pytest.approx(120)
     assert book.cost(Usage(output=1_000_000), "gpt-5").output == pytest.approx(10)
+
+
+def test_gemini_batch_and_flex_have_their_own_published_rates():
+    book = PriceBook.default()
+    usage = Usage(input=1_000_000, cache_read=1_000_000, output=1_000_000)
+    std = book.cost(usage, "gemini-3.1-pro-preview")
+    batch = book.cost(usage, "gemini-3.1-pro-preview", mode="batch")
+    assert batch.input == pytest.approx(std.input / 2)
+    assert batch.output == pytest.approx(std.output / 2)
+    # Google lists cached input on this model's batch tab as "same as standard".
+    assert batch.cache_read == pytest.approx(std.cache_read)
+    assert not batch.notes  # a listed price, not a fallback to standard
+    flex = book.cost(usage, "gemini-4-neon", mode="flex")
+    assert (flex.input, flex.output, flex.cache_read) == pytest.approx((1.5, 7.5, 0.075))

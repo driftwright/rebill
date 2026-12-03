@@ -2,7 +2,7 @@
  "schema": 1,
  "as_of": "2026-12-03",
  "unit": "USD per million tokens",
- "notes": "Standard (global) list prices per model (Gemini: paid tier, text input; implicit cache reads, no write charge), with per-model tiers for modes priced on their own (fast, ultrafast). Batch and flex are mode_scales on standard prices; geo_scales add where-inference-ran multipliers. A model with no published cached-input price (OpenAI's pro models) bills cached tokens as input. Override with --prices.",
+ "notes": "Standard (global) list prices per model (Gemini: paid tier, text input; implicit cache reads, no write charge), with per-model tiers for modes priced on their own (fast, ultrafast; Gemini batch and flex). Anthropic and OpenAI batch and flex are mode_scales on standard prices; geo_scales add where-inference-ran multipliers. A model with no published cached-input price (OpenAI's pro models) bills cached tokens as input. Override with --prices.",
  "aliases": {
   "gpt-5-codex": "gpt-5",
   "gpt-5.1-codex": "gpt-5.1",
@@ -565,7 +565,25 @@
        "output": 0.4,
        "cache_read": 0.01
       }
-     ]
+     ],
+     "modes": {
+      "batch": [
+       {
+        "above": 0,
+        "input": 0.05,
+        "output": 0.2,
+        "cache_read": 0.01
+       }
+      ],
+      "flex": [
+       {
+        "above": 0,
+        "input": 0.05,
+        "output": 0.2,
+        "cache_read": 0.01
+       }
+      ]
+     }
     }
    ]
   },
@@ -582,7 +600,25 @@
        "output": 3.0,
        "cache_read": 0.05
       }
-     ]
+     ],
+     "modes": {
+      "batch": [
+       {
+        "above": 0,
+        "input": 0.25,
+        "output": 1.5,
+        "cache_read": 0.05
+       }
+      ],
+      "flex": [
+       {
+        "above": 0,
+        "input": 0.25,
+        "output": 1.5,
+        "cache_read": 0.05
+       }
+      ]
+     }
     }
    ]
   },
@@ -599,7 +635,25 @@
        "output": 1.5,
        "cache_read": 0.025
       }
-     ]
+     ],
+     "modes": {
+      "batch": [
+       {
+        "above": 0,
+        "input": 0.125,
+        "output": 0.75,
+        "cache_read": 0.0125
+       }
+      ],
+      "flex": [
+       {
+        "above": 0,
+        "input": 0.125,
+        "output": 0.75,
+        "cache_read": 0.0125
+       }
+      ]
+     }
     }
    ]
   },
@@ -622,7 +676,37 @@
        "output": 18.0,
        "cache_read": 0.4
       }
-     ]
+     ],
+     "modes": {
+      "batch": [
+       {
+        "above": 0,
+        "input": 1.0,
+        "output": 6.0,
+        "cache_read": 0.2
+       },
+       {
+        "above": 200000,
+        "input": 2.0,
+        "output": 9.0,
+        "cache_read": 0.4
+       }
+      ],
+      "flex": [
+       {
+        "above": 0,
+        "input": 1.0,
+        "output": 6.0,
+        "cache_read": 0.2
+       },
+       {
+        "above": 200000,
+        "input": 2.0,
+        "output": 9.0,
+        "cache_read": 0.4
+       }
+      ]
+     }
     }
    ]
   },
@@ -645,7 +729,37 @@
        "output": 18.0,
        "cache_read": 0.4
       }
-     ]
+     ],
+     "modes": {
+      "batch": [
+       {
+        "above": 0,
+        "input": 1.0,
+        "output": 6.0,
+        "cache_read": 0.2
+       },
+       {
+        "above": 200000,
+        "input": 2.0,
+        "output": 9.0,
+        "cache_read": 0.4
+       }
+      ],
+      "flex": [
+       {
+        "above": 0,
+        "input": 1.0,
+        "output": 6.0,
+        "cache_read": 0.2
+       },
+       {
+        "above": 200000,
+        "input": 2.0,
+        "output": 9.0,
+        "cache_read": 0.4
+       }
+      ]
+     }
     }
    ]
   },
@@ -662,7 +776,25 @@
        "output": 2.5,
        "cache_read": 0.03
       }
-     ]
+     ],
+     "modes": {
+      "batch": [
+       {
+        "above": 0,
+        "input": 0.15,
+        "output": 1.25,
+        "cache_read": 0.015
+       }
+      ],
+      "flex": [
+       {
+        "above": 0,
+        "input": 0.15,
+        "output": 1.25,
+        "cache_read": 0.02
+       }
+      ]
+     }
     }
    ]
   },
@@ -679,7 +811,25 @@
        "output": 3.75,
        "cache_read": 0.075
       }
-     ]
+     ],
+     "modes": {
+      "batch": [
+       {
+        "above": 0,
+        "input": 0.375,
+        "output": 1.875,
+        "cache_read": 0.0375
+       }
+      ],
+      "flex": [
+       {
+        "above": 0,
+        "input": 0.375,
+        "output": 1.875,
+        "cache_read": 0.0375
+       }
+      ]
+     }
     }
    ]
   },
@@ -696,7 +846,25 @@
        "output": 3.75,
        "cache_read": 0.075
       }
-     ]
+     ],
+     "modes": {
+      "batch": [
+       {
+        "above": 0,
+        "input": 0.375,
+        "output": 1.875,
+        "cache_read": 0.0375
+       }
+      ],
+      "flex": [
+       {
+        "above": 0,
+        "input": 0.375,
+        "output": 1.875,
+        "cache_read": 0.0375
+       }
+      ]
+     }
     },
     {
      "from": "2027-01-01",
@@ -724,7 +892,25 @@
        "output": 20.0,
        "cache_read": 0.2
       }
-     ]
+     ],
+     "modes": {
+      "batch": [
+       {
+        "above": 0,
+        "input": 2.0,
+        "output": 10.0,
+        "cache_read": 0.1
+       }
+      ],
+      "flex": [
+       {
+        "above": 0,
+        "input": 2.0,
+        "output": 10.0,
+        "cache_read": 0.1
+       }
+      ]
+     }
     }
    ]
   },
@@ -741,7 +927,25 @@
        "output": 20.0,
        "cache_read": 0.2
       }
-     ]
+     ],
+     "modes": {
+      "batch": [
+       {
+        "above": 0,
+        "input": 2.0,
+        "output": 10.0,
+        "cache_read": 0.1
+       }
+      ],
+      "flex": [
+       {
+        "above": 0,
+        "input": 2.0,
+        "output": 10.0,
+        "cache_read": 0.1
+       }
+      ]
+     }
     }
    ]
   },
@@ -758,7 +962,25 @@
        "output": 7.5,
        "cache_read": 0.075
       }
-     ]
+     ],
+     "modes": {
+      "batch": [
+       {
+        "above": 0,
+        "input": 0.75,
+        "output": 3.75,
+        "cache_read": 0.0375
+       }
+      ],
+      "flex": [
+       {
+        "above": 0,
+        "input": 0.75,
+        "output": 3.75,
+        "cache_read": 0.0375
+       }
+      ]
+     }
     }
    ]
   },
@@ -775,7 +997,25 @@
        "output": 15.0,
        "cache_read": 0.15
       }
-     ]
+     ],
+     "modes": {
+      "batch": [
+       {
+        "above": 0,
+        "input": 1.5,
+        "output": 7.5,
+        "cache_read": 0.075
+       }
+      ],
+      "flex": [
+       {
+        "above": 0,
+        "input": 1.5,
+        "output": 7.5,
+        "cache_read": 0.075
+       }
+      ]
+     }
     }
    ]
   },

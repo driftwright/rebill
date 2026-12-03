@@ -331,7 +331,9 @@ the increase passes `--max-increase` (in percent, default 10) and 0 otherwise.
 - **Served how, and where.** A request run in batch, flex, fast or ultrafast mode,
   or pinned to US-only inference, is priced that way when the transcript says so.
   Fast and ultrafast have their own per-model rates (cache multipliers on top);
-  batch and flex are half price on every bucket; Anthropic's US-only inference is
+  Anthropic and OpenAI batch and flex are half price on every bucket, while Gemini
+  lists batch and flex per model (often halving input and output but keeping the
+  standard cache price); Anthropic's US-only inference is
   1.1x on top of everything. A mode with no listed price for that model is priced
   at standard with a note, not guessed.
 - **No silent zeros.** A request on a model with no price is counted and flagged,
@@ -345,7 +347,8 @@ the increase passes `--max-increase` (in percent, default 10) and 0 otherwise.
 The bundled table is checked against the providers' published pricing pages by
 `scripts/check_prices.py`, weekly in CI and by hand before a release. It reads
 the Markdown version of each page, compares standard, long-context, fast and
-ultrafast prices and the batch and flex multipliers model by model, and prints
+ultrafast prices, Gemini's batch and flex prices, and the batch and flex
+multipliers model by model, and prints
 what differs with the page it came from. `--apply` writes the differing prices
 into the table, so an update is an ordinary diff to review; new models and
 announced future prices are listed for a person to decide on.

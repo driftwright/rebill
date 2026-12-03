@@ -9,7 +9,8 @@ including cache reads and writes, which is how both providers bill it.
 A request can also be served in a *mode* other than standard: ``batch``,
 ``flex``, ``fast`` or ``ultrafast``. A period may list its own tiers for a mode
 (fast mode is priced per model); otherwise the book's per-provider mode scale
-applies (batch and flex are half price on every bucket). Where inference ran
+applies (Anthropic and OpenAI batch and flex are half price on every bucket;
+Gemini lists batch and flex per model). Where inference ran
 (``geo``) can add a per-provider multiplier on top, such as Anthropic's 1.1x for
 US-only inference.
 """
