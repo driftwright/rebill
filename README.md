@@ -2,9 +2,120 @@
 
 Re-bill coding-agent sessions from the transcripts they already leave on disk.
 
-`rebill` reads the local session logs of coding agents (Claude Code and Codex CLI
-first), prices every model request with an explicit, dated price table, and then
-answers the question usage dashboards can't: **what would these same sessions have
-cost under a different model or a different caching or compaction policy?**
+Usage dashboards tell you what your Claude Code or Codex sessions cost. `rebill`
+is for the next question: **what would the same work have cost under a different
+setup?** Another model for the main thread, a cheaper one for subagents, a
+1-hour cache instead of a 5-minute one, an earlier compaction point, capped tool
+output. You answer that from your own history instead of a guess, and every
+number traces back to a request in a transcript and a dated line in a price
+table.
 
-Status: early development. See [ROADMAP.md](ROADMAP.md).
+Status: early development. Billing and model swaps work today; cache, compaction
+and tool-output policies are next. See [ROADMAP.md](ROADMAP.md).
+
+## Install
+
+```bash
+pip install git+https://github.com/driftwright/rebill
+```
+
+Python 3.10+, no runtime dependencies. Nothing leaves your machine: `rebill`
+reads local files and makes no network calls.
+
+## Bill what happened
+
+(Example output below; the numbers are illustrative.)
+
+```console
+$ rebill bill --by model
+model                      reqs  input  cache rd  cache wr  output    cost
+-------------------------  ----  -----  --------  --------  ------  ------
+claude-opus-4-5-20251101    412   9.8k     61.2M      4.1M    310k  $73.04
+claude-haiku-4-5-20251001   188   402k      8.9M      1.2M     95k   $3.74
+gpt-5.1-codex                96   1.3M      7.7M         0     88k   $3.51
+-------------------------  ----  -----  --------  --------  ------  ------
+total                       696   1.7M     77.8M      5.3M    493k  $80.29
+
+Merged 1,204 repeated usage record(s).
+List prices as of 2026-12-03; cache writes priced per lifetime.
+```
+
+With no paths, `rebill` reads `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`) and
+`~/.codex/sessions` (or `$CODEX_HOME`). Pass files or directories to read
+something else; the format is detected per file. Group with `--by
+session|model|day|agent|total`, filter with `--since YYYY-MM-DD`, and add
+`--json` for scripts.
+
+## Ask what it would have cost
+
+```console
+$ rebill whatif --model claude-sonnet-4-6 --only-model 'claude-opus-*' --by model
+model                      reqs  recorded  what-if   change       %
+-------------------------  ----  --------  -------  -------  ------
+claude-opus-4-5-20251101    412    $73.04   $43.82  -$29.22  -40.0%
+claude-haiku-4-5-20251001   188     $3.74    $3.74   +$0.00   +0.0%
+gpt-5.1-codex                96     $3.51    $3.51   +$0.00   +0.0%
+-------------------------  ----  --------  -------  -------  ------
+total                       696    $80.29   $51.07  -$29.22  -36.4%
+
+Re-billed 412 of 696 request(s) as claude-sonnet-4-6.
+Same requests, same cache hits; only the price per token changes.
+```
+
+`--scope main|subagents` limits the swap to the main thread or to subagent
+requests. `--token-scale 1.3` multiplies token counts, for a target model whose
+tokenizer emits more tokens for the same text (Anthropic documents about 30%
+more for Claude 4.7 and later).
+
+A model swap holds the work fixed: the same requests with the same contents and
+the same cache hits, priced at different rates. A different model would have
+taken a different path, so treat the result as the price of the work you
+actually did, not a forecast.
+
+## How it counts
+
+- **One request, one bill.** Claude Code writes a JSONL line per content block
+  and repeats the response's usage on each, so summing lines overcounts by the
+  number of blocks. Requests are keyed by `message.id` and merged. Codex repeats
+  `token_count` frames; a frame only counts when the running total moved.
+- **Disjoint buckets.** Every request is stored as uncached input, cache reads,
+  cache writes per lifetime (`5m`, `1h`, `30m`, `12h`) and output. OpenAI's
+  `input_tokens` includes its cached tokens, so the Codex reader splits it.
+- **Tiers per request.** Long-context rates (Anthropic's 200k and 100k lines,
+  OpenAI's 272k) are chosen per request from its whole prompt, cache reads and
+  writes included, the way the providers bill them.
+- **Dated prices.** A model's price can change on a date; each request is priced
+  with the period in force when it was made.
+- **No silent zeros.** A request on a model with no price is counted and flagged,
+  never billed as $0. Add prices with `--prices my-prices.json`; the file uses the
+  same format as [the bundled table](src/rebill/data/prices.json) and wins over it.
+- **Checked against the agent.** When a transcript records its own cost, `rebill`
+  prices the same requests and prints the gap.
+
+`rebill prices [MODEL]` prints the table in use.
+
+## How this differs from usage trackers
+
+Tools such as ccusage, tokscale and toktrack aggregate what sessions cost across
+many agents and are the right choice for a daily spend view. Single-purpose
+analyzers flag wasteful turns or simulate one compaction setting. `rebill` is a
+library and CLI built around one model of a request (its buckets, tiers, cache
+lifetimes and timing) so that any policy can be replayed against your history
+and priced in dollars with the rules each provider actually applies.
+
+## Library use
+
+```python
+from rebill.importers import load_any
+from rebill.bill import compare
+from rebill.policies import SwapModel
+from rebill.pricing import PriceBook
+
+sessions = load_any().sessions
+rows, total = compare(sessions, PriceBook.default(), SwapModel("claude-sonnet-4-6"), group="day")
+print(f"{total.change_pct:+.1f}%")
+```
+
+## License
+
+MIT
