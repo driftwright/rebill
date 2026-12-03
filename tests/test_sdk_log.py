@@ -265,3 +265,51 @@ def test_record_takes_the_requested_tier(tmp_path):
     log = tmp_path / "manual.jsonl"
     record(_gemini("manual"), path=log, requested_tier="flex")
     assert sdk_log.load([log]).sessions[0].turns[0].mode == "flex"
+
+
+INTERACTION_USAGE = {
+    "total_input_tokens": 100_000,
+    "total_cached_tokens": 20_000,
+    "total_output_tokens": 900,
+    "total_thought_tokens": 300,
+    "total_tokens": 101_200,
+}
+
+
+def _interaction(tier="flex"):
+    return SimpleNamespace(
+        id="int-1",
+        model="gemini-3.1-pro-preview",
+        status="completed",
+        service_tier=tier,
+        usage=dict(INTERACTION_USAGE),
+    )
+
+
+def test_gemini_interactions_are_read_and_billed_in_their_tier(tmp_path):
+    log = tmp_path / "interactions.jsonl"
+    client = SimpleNamespace(interactions=SimpleNamespace(create=lambda **kw: _interaction()))
+    recording(client, path=log).interactions.create(model="m", input="x", service_tier="flex")
+    (line,) = map(json.loads, log.read_text().splitlines())
+    assert (line["provider"], line["service_tier"]) == ("google", "flex")
+    loaded = sdk_log.load([log])
+    assert not loaded.warnings
+    (turn,) = loaded.sessions[0].turns
+    assert turn.usage == Usage(input=80_000, cache_read=20_000, output=1_200, reasoning=300)
+    assert (turn.mode, turn.model) == ("flex", "gemini-3.1-pro-preview")
+
+
+def test_gemini_interaction_stream_is_recorded_from_its_completed_event(tmp_path):
+    log = tmp_path / "interaction-stream.jsonl"
+    events = [
+        SimpleNamespace(event_type="interaction.created", interaction=_interaction(None)),
+        SimpleNamespace(event_type="step.stop", usage={**INTERACTION_USAGE, "total_tokens": 1}),
+        SimpleNamespace(event_type="interaction.completed", interaction=_interaction("priority")),
+    ]
+    events[0].interaction.usage = None
+    client = SimpleNamespace(interactions=SimpleNamespace(create=lambda **kw: iter(events)))
+    stream = recording(client, path=log).interactions.create(model="m", input="x", stream=True)
+    assert list(stream) == events
+    (line,) = map(json.loads, log.read_text().splitlines())
+    assert (line["id"], line["service_tier"]) == ("int-1", "priority")
+    assert line["usage"]["total_tokens"] == 101_200  # the completed interaction, not a step

@@ -413,6 +413,10 @@ tier, but a Priority request can be served, and billed, at Standard when Google
 is congested, so those lines are billed as Priority with a warning. When you
 call `record()` yourself, pass the tier you asked for as `requested_tier=`.
 
+Calls on Google's Interactions API (`client.interactions.create`, streamed or
+not) are read too. Their response has a `service_tier` field rather than the
+header, and the recorder takes it as the served tier.
+
 ## Known assumptions
 
 Some transcripts leave out a detail the bill depends on. Where they do, `rebill`
@@ -436,10 +440,11 @@ we want.
 - **A Gemini SDK call without the tier header ran in the tier it asked for.**
   Only the header says which tier served a call. Without it, Flex is billed as
   Flex (Google doesn't move Flex requests) and Priority as Priority, with a
-  warning, since congestion can serve Priority at Standard prices. Google's
-  Interactions API (`client.interactions.create`) reports usage in another shape
-  that the SDK log reader doesn't understand yet; those lines are skipped with a
-  warning.
+  warning, since congestion can serve Priority at Standard prices.
+- **A Gemini interaction's `service_tier` is the tier that served it.** Google
+  doesn't say whether the field reports the tier used or echoes the one asked
+  for. An agent interaction that ran several model steps is billed as one
+  request on its total tokens, so its long-context tier is judged on the total.
 - **SDK logs say which provider.** When a line has no `provider`, it's guessed
   from the shape of `usage`.
 

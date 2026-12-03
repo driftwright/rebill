@@ -77,19 +77,25 @@ def openai_usage(raw: Mapping[str, Any]) -> Usage:
 
 
 def google_usage(raw: Mapping[str, Any]) -> Usage:
-    """``usage_metadata`` (snake or camel case) as disjoint buckets."""
+    """``usage_metadata`` (snake or camel case), or an Interactions API ``usage``, as
+    disjoint buckets. Both count cached tokens inside the prompt and thinking
+    tokens beside the output."""
 
-    def pick(snake: str, camel: str) -> int:
-        return as_int(raw.get(snake, raw.get(camel)))
+    def pick(*names: str) -> int:
+        return as_int(next((raw[n] for n in names if raw.get(n) is not None), 0))
 
     return gemini_cli._usage(
         {
-            "input": pick("prompt_token_count", "promptTokenCount"),
-            "cached": pick("cached_content_token_count", "cachedContentTokenCount"),
-            "output": pick("candidates_token_count", "candidatesTokenCount"),
-            "thoughts": pick("thoughts_token_count", "thoughtsTokenCount"),
-            "tool": pick("tool_use_prompt_token_count", "toolUsePromptTokenCount"),
-            "total": pick("total_token_count", "totalTokenCount"),
+            "input": pick("prompt_token_count", "promptTokenCount", "total_input_tokens"),
+            "cached": pick(
+                "cached_content_token_count", "cachedContentTokenCount", "total_cached_tokens"
+            ),
+            "output": pick("candidates_token_count", "candidatesTokenCount", "total_output_tokens"),
+            "thoughts": pick("thoughts_token_count", "thoughtsTokenCount", "total_thought_tokens"),
+            "tool": pick(
+                "tool_use_prompt_token_count", "toolUsePromptTokenCount", "total_tool_use_tokens"
+            ),
+            "total": pick("total_token_count", "totalTokenCount", "total_tokens"),
         }
     )
 

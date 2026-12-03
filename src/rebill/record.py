@@ -20,7 +20,8 @@ recorded once, when they end or are closed: Anthropic's usage from
 ``message_start`` plus the last ``message_delta``, OpenAI's from
 ``response.completed`` (or the final Chat Completions chunk, which only carries
 usage with ``stream_options={"include_usage": True}``), Google's from the last
-chunk. The SDKs' ``.stream()`` helpers aren't wrapped; record their
+chunk, or the ``interaction.completed`` event on the Interactions API. The
+SDKs' ``.stream()`` helpers aren't wrapped; record their
 ``get_final_message()``. Nothing but token counts, ids, model and tier is written:
 no prompts, no outputs. The log goes to ``path``, else ``$REBILL_LOG``, else
 ``~/.rebill/requests/<YYYY-MM-DD>.jsonl``. The SDKs are not dependencies.
@@ -120,6 +121,8 @@ def provider_of(usage: Mapping[str, Any]) -> str | None:
         return "anthropic"
     if keys & {"prompt_token_count", "promptTokenCount", "candidates_token_count"}:
         return "google"
+    if keys & {"total_input_tokens", "total_output_tokens"}:  # Gemini Interactions API
+        return "google"
     if keys & {"prompt_tokens", "input_tokens_details", "completion_tokens"}:
         return "openai"
     if {"input_tokens", "output_tokens"} <= keys:
@@ -217,6 +220,8 @@ class StreamUsage:
                 self.line["usage"].update(delta)
         elif kind in _FINAL_EVENTS:  # OpenAI Responses: the whole response at the end
             self.line = entry(_get(item, "response"), **self._options) or self.line
+        elif _get(item, "event_type") == "interaction.completed":  # Gemini Interactions
+            self.line = entry(_get(item, "interaction"), **self._options) or self.line
         elif kind is None:  # Chat Completions or Google chunks: the last with usage wins
             self.line = entry(item, **self._options) or self.line
 

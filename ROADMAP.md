@@ -73,7 +73,8 @@ CLI usable at every step. Order is the current plan, not a promise.
 - [x] **Gemini service tiers.** Priority prices in the table and the price
   check; the recorder logs the tier Google says served a call (the
   `x-gemini-service-tier` header the GenAI SDK keeps) and the one it asked
-  for, and Gemini SDK calls bill in that tier.
+  for, and Gemini SDK calls bill in that tier. Interactions API calls
+  (`client.interactions.create`) are recorded and read as well.
 
 ## Next
 
@@ -84,9 +85,9 @@ CLI usable at every step. Order is the current plan, not a promise.
 
 ## Open questions
 
-- **Gemini Interactions API.** `client.interactions.create` reports usage as
-  `total_input_tokens`, `total_cached_tokens` and so on, which the SDK log
-  reader doesn't understand, so those calls are skipped with a warning.
+- **Gemini interactions.** Whether an interaction's `service_tier` field is
+  the tier that served it or the one asked for, and how a multi-step agent
+  interaction's totals should be split into requests for long-context pricing.
 - **Copilot CLI resumed sessions.** Whether a resumed session's
   `session.shutdown` totals are cumulative or cover only the resumed part is
   unsettled; rebill reads the last one as covering the whole session. Needs a

@@ -15,7 +15,8 @@ First release.
 - Opt-in request logs for your own Anthropic, OpenAI and Google SDK calls
   (`rebill.record`), sync, async and streamed.
   Gemini calls are billed in the tier Google says served them (the
-  `x-gemini-service-tier` header), else the tier they asked for.
+  `x-gemini-service-tier` header), else the tier they asked for; Gemini
+  Interactions API calls are read too.
 - Repeated usage records merged, subagents kept as sidechains, cache writes
   split by lifetime, served mode (batch, flex, fast, ultrafast) and US-only
   inference read where the transcript records them.
