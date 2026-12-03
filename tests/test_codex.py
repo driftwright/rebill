@@ -82,3 +82,30 @@ def test_service_tier_from_thread_settings_applies_until_changed(tmp_path):
     (session,) = codex.load([path]).sessions
     assert [t.mode for t in session.turns] == ["standard", "fast", "flex", "standard"]
     assert session.turns[1].model == "gpt-5.4"
+
+
+def test_cache_writes_are_split_out_of_input_as_30_minute_writes(tmp_path):
+    import json
+
+    usage = {
+        "input_tokens": 100,
+        "cached_input_tokens": 40,
+        "cache_write_input_tokens": 50,
+        "output_tokens": 10,
+        "reasoning_output_tokens": 5,
+        "total_tokens": 110,
+    }
+    events = [
+        {"type": "session_meta", "payload": {"id": "writes"}},
+        {"type": "turn_context", "payload": {"model": "gpt-6.2-sol"}},
+        {
+            "type": "event_msg",
+            "payload": {"type": "token_count", "info": {"last_token_usage": usage}},
+        },
+    ]
+    path = tmp_path / "rollout-writes.jsonl"
+    path.write_text("\n".join(json.dumps(e) for e in events) + "\n")
+    (session,) = codex.load([path]).sessions
+    assert session.turns[0].usage == Usage(
+        input=10, cache_read=40, cache_writes={"30m": 50}, output=10, reasoning=5
+    )

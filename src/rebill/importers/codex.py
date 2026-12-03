@@ -5,8 +5,11 @@ the running ``total_token_usage`` and, when known, the ``last_token_usage`` of t
 request that just finished. The same event is often written more than once with
 an unchanged total, so a frame is only counted when the running total moved.
 
-OpenAI's ``input_tokens`` already includes ``cached_input_tokens``; we split it so
-uncached input and cache reads stay disjoint. Whether ``output_tokens`` includes
+OpenAI's ``input_tokens`` already includes ``cached_input_tokens`` and, on models
+that bill prompt-cache writes, ``cache_write_input_tokens``; we split both out so
+uncached input, cache reads and cache writes stay disjoint. The rollout doesn't
+record the write lifetime Codex asked for, so writes are taken as OpenAI's
+default 30-minute ones. Whether ``output_tokens`` includes
 ``reasoning_output_tokens`` is decided per frame from ``total_tokens``.
 
 The service tier is not on each request. Codex writes the thread's settings in
@@ -41,7 +44,14 @@ from rebill.importers._common import (
 from rebill.model import STANDARD, Session, Turn, Usage
 
 AGENT = "codex"
-_FIELDS = ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens")
+_FIELDS = (
+    "input_tokens",
+    "cached_input_tokens",
+    "cache_write_input_tokens",
+    "output_tokens",
+    "reasoning_output_tokens",
+)
+DEFAULT_WRITE_TTL = "30m"  # OpenAI's default prompt_cache_options.ttl
 
 
 def default_paths() -> list[Path]:
@@ -58,12 +68,14 @@ def _counts(raw: Any) -> dict[str, int] | None:
 
 def _usage(c: Mapping[str, int]) -> Usage:
     cached = min(c["cached_input_tokens"], c["input_tokens"])
+    writes = min(c["cache_write_input_tokens"], c["input_tokens"] - cached)
     output, reasoning = c["output_tokens"], c["reasoning_output_tokens"]
     if reasoning and c["total_tokens"] == c["input_tokens"] + output + reasoning:
         output += reasoning  # this frame reported reasoning separately from output
     return Usage(
-        input=c["input_tokens"] - cached,
+        input=c["input_tokens"] - cached - writes,
         cache_read=cached,
+        cache_writes={DEFAULT_WRITE_TTL: writes},
         output=output,
         reasoning=min(reasoning, output),
     )

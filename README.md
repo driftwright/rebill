@@ -232,7 +232,8 @@ the same order: tool-output cap, compaction, cache lifetime, model, mode and geo
   `token_count` frames; a frame only counts when the running total moved.
 - **Disjoint buckets.** Every request is stored as uncached input, cache reads,
   cache writes per lifetime (`5m`, `1h`, `30m`, `12h`) and output. OpenAI's
-  `input_tokens` includes its cached tokens, so the Codex reader splits it; Gemini's
+  `input_tokens` includes its cached tokens and cache writes, so the Codex reader
+  splits both out (writes as 30-minute ones, OpenAI's default); Gemini's
   prompt count includes its cached tokens and leaves out thinking tokens, which
   are billed as output.
 - **Totals where that's all there is.** Copilot CLI only writes per-model session
