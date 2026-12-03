@@ -1,0 +1,1063 @@
+{
+ "schema": 1,
+ "as_of": "2026-12-03",
+ "unit": "USD per million tokens",
+ "notes": "Standard (non-batch, global) list prices. Override or extend with --prices.",
+ "aliases": {
+  "gpt-5-codex": "gpt-5",
+  "gpt-5.1-codex": "gpt-5.1",
+  "gpt-5.1-codex-max": "gpt-5.1",
+  "gpt-5.1-codex-mini": "gpt-5-mini",
+  "gpt-5.2-codex": "gpt-5.2"
+ },
+ "models": {
+  "claude-fable-5": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 10,
+       "output": 50,
+       "cache_read": 1,
+       "cache_write": {
+        "5m": 12.5,
+        "1h": 20
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-fable-5-1": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 10,
+       "output": 50,
+       "cache_read": 0.25,
+       "cache_write": {
+        "5m": 12.5,
+        "1h": 20
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-fable-5-2": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 8,
+       "output": 40,
+       "cache_read": 0.2,
+       "cache_write": {
+        "5m": 10.0,
+        "1h": 16
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-haiku-4-5": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 1,
+       "output": 5,
+       "cache_read": 0.1,
+       "cache_write": {
+        "5m": 1.25,
+        "1h": 2
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-haiku-5-5": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 0.1,
+       "output": 0.5,
+       "cache_read": 0.01,
+       "cache_write": {
+        "5m": 0.125,
+        "1h": 0.2
+       }
+      },
+      {
+       "above": 100000,
+       "input": 0.5,
+       "output": 2.5,
+       "cache_read": 0.05,
+       "cache_write": {
+        "5m": 0.625,
+        "1h": 1.0
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-mythos-5": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 10,
+       "output": 50,
+       "cache_read": 1,
+       "cache_write": {
+        "5m": 12.5,
+        "1h": 20
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-mythos-5-1": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 10,
+       "output": 50,
+       "cache_read": 0.25,
+       "cache_write": {
+        "5m": 12.5,
+        "1h": 20
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-mythos-5-2": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 8,
+       "output": 40,
+       "cache_read": 0.2,
+       "cache_write": {
+        "5m": 10.0,
+        "1h": 16
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-opus-4": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 15,
+       "output": 75,
+       "cache_read": 1.5,
+       "cache_write": {
+        "5m": 18.75,
+        "1h": 30
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-opus-4-1": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 15,
+       "output": 75,
+       "cache_read": 1.5,
+       "cache_write": {
+        "5m": 18.75,
+        "1h": 30
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-opus-4-5": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 5,
+       "output": 25,
+       "cache_read": 0.5,
+       "cache_write": {
+        "5m": 6.25,
+        "1h": 10
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-opus-4-6": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 5,
+       "output": 25,
+       "cache_read": 0.5,
+       "cache_write": {
+        "5m": 6.25,
+        "1h": 10
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-opus-4-7": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 5,
+       "output": 25,
+       "cache_read": 0.5,
+       "cache_write": {
+        "5m": 6.25,
+        "1h": 10
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-opus-4-8": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 5,
+       "output": 25,
+       "cache_read": 0.5,
+       "cache_write": {
+        "5m": 6.25,
+        "1h": 10
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-opus-5": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 5,
+       "output": 25,
+       "cache_read": 0.5,
+       "cache_write": {
+        "5m": 6.25,
+        "1h": 10
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-opus-5-5": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 4,
+       "output": 20,
+       "cache_read": 0.2,
+       "cache_write": {
+        "5m": 5.0,
+        "1h": 8
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-sonnet-4": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 3,
+       "output": 15,
+       "cache_read": 0.3,
+       "cache_write": {
+        "5m": 3.75,
+        "1h": 6
+       }
+      },
+      {
+       "above": 200000,
+       "input": 6,
+       "output": 22.5,
+       "cache_read": 0.6,
+       "cache_write": {
+        "5m": 7.5,
+        "1h": 12
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-sonnet-4-5": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 3,
+       "output": 15,
+       "cache_read": 0.3,
+       "cache_write": {
+        "5m": 3.75,
+        "1h": 6
+       }
+      },
+      {
+       "above": 200000,
+       "input": 6,
+       "output": 22.5,
+       "cache_read": 0.6,
+       "cache_write": {
+        "5m": 7.5,
+        "1h": 12
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-sonnet-4-6": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 3,
+       "output": 15,
+       "cache_read": 0.3,
+       "cache_write": {
+        "5m": 3.75,
+        "1h": 6
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-sonnet-5": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 2,
+       "output": 10,
+       "cache_read": 0.2,
+       "cache_write": {
+        "5m": 2.5,
+        "1h": 4
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "claude-sonnet-5-5": {
+   "provider": "anthropic",
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 2,
+       "output": 10,
+       "cache_read": 0.1,
+       "cache_write": {
+        "5m": 2.5,
+        "1h": 4
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-4.1": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 2,
+       "output": 8,
+       "cache_read": 0.5
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-4.1-mini": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 0.4,
+       "output": 1.6,
+       "cache_read": 0.1
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-4o": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 2.5,
+       "output": 10,
+       "cache_read": 1.25
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-4o-mini": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 0.15,
+       "output": 0.6,
+       "cache_read": 0.075
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-5": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 1.25,
+       "output": 10,
+       "cache_read": 0.125
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-5-mini": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 0.25,
+       "output": 2,
+       "cache_read": 0.025
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-5-nano": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 0.05,
+       "output": 0.4,
+       "cache_read": 0.005
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-5.1": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 1.25,
+       "output": 10,
+       "cache_read": 0.125
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-5.2": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 1.75,
+       "output": 14,
+       "cache_read": 0.175
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-5.3-codex": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 1.75,
+       "output": 14,
+       "cache_read": 0.175
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-5.4": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 2.5,
+       "output": 15,
+       "cache_read": 0.25
+      },
+      {
+       "above": 272000,
+       "input": 5,
+       "output": 22.5,
+       "cache_read": 0.5
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-5.4-mini": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 0.75,
+       "output": 4.5,
+       "cache_read": 0.075
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-5.4-nano": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 0.2,
+       "output": 1.25,
+       "cache_read": 0.02
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-5.5": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 5,
+       "output": 30,
+       "cache_read": 0.5
+      },
+      {
+       "above": 272000,
+       "input": 10,
+       "output": 45,
+       "cache_read": 1
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-5.6-luna": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 0.2,
+       "output": 1.2,
+       "cache_read": 0.02,
+       "cache_write": {
+        "30m": 0.25,
+        "12h": 0.5
+       }
+      },
+      {
+       "above": 272000,
+       "input": 0.4,
+       "output": 1.8,
+       "cache_read": 0.04,
+       "cache_write": {
+        "30m": 0.5,
+        "12h": 1
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-5.6-sol": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 5,
+       "output": 30,
+       "cache_read": 0.5,
+       "cache_write": {
+        "30m": 6.25,
+        "12h": 12.5
+       }
+      },
+      {
+       "above": 272000,
+       "input": 10,
+       "output": 45,
+       "cache_read": 1,
+       "cache_write": {
+        "30m": 12.5,
+        "12h": 25
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-5.6-terra": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 2,
+       "output": 12,
+       "cache_read": 0.2,
+       "cache_write": {
+        "30m": 2.5,
+        "12h": 5
+       }
+      },
+      {
+       "above": 272000,
+       "input": 4,
+       "output": 18,
+       "cache_read": 0.4,
+       "cache_write": {
+        "30m": 5,
+        "12h": 10
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-6-astra": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 10,
+       "output": 50,
+       "cache_read": 1,
+       "cache_write": {
+        "30m": 12.5,
+        "12h": 25
+       }
+      },
+      {
+       "above": 272000,
+       "input": 20,
+       "output": 75,
+       "cache_read": 2,
+       "cache_write": {
+        "30m": 25,
+        "12h": 50
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-6-luna": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 0.1,
+       "output": 0.5,
+       "cache_read": 0.01,
+       "cache_write": {
+        "30m": 0.125,
+        "12h": 0.25
+       }
+      },
+      {
+       "above": 272000,
+       "input": 0.2,
+       "output": 0.75,
+       "cache_read": 0.02,
+       "cache_write": {
+        "30m": 0.25,
+        "12h": 0.5
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-6-sol": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 2,
+       "output": 10,
+       "cache_read": 0.2,
+       "cache_write": {
+        "30m": 2.5,
+        "12h": 5
+       }
+      },
+      {
+       "above": 272000,
+       "input": 4,
+       "output": 15,
+       "cache_read": 0.4,
+       "cache_write": {
+        "30m": 5,
+        "12h": 10
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-6.1-sol": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 2,
+       "output": 10,
+       "cache_read": 0.1,
+       "cache_write": {
+        "30m": 2.5,
+        "12h": 5
+       }
+      },
+      {
+       "above": 272000,
+       "input": 4,
+       "output": 15,
+       "cache_read": 0.2,
+       "cache_write": {
+        "30m": 5,
+        "12h": 10
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-6.1-terra": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 1,
+       "output": 5,
+       "cache_read": 0.05,
+       "cache_write": {
+        "30m": 1.25,
+        "12h": 2.5
+       }
+      },
+      {
+       "above": 272000,
+       "input": 2,
+       "output": 7.5,
+       "cache_read": 0.1,
+       "cache_write": {
+        "30m": 2.5,
+        "12h": 5
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-6.2-astra": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 8,
+       "output": 40,
+       "cache_read": 0.4,
+       "cache_write": {
+        "30m": 10,
+        "12h": 20
+       }
+      },
+      {
+       "above": 272000,
+       "input": 16,
+       "output": 60,
+       "cache_read": 0.8,
+       "cache_write": {
+        "30m": 20,
+        "12h": 40
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "gpt-6.2-sol": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 2,
+       "output": 10,
+       "cache_read": 0.1,
+       "cache_write": {
+        "30m": 2.5,
+        "12h": 5
+       }
+      },
+      {
+       "above": 272000,
+       "input": 4,
+       "output": 15,
+       "cache_read": 0.2,
+       "cache_write": {
+        "30m": 5,
+        "12h": 10
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "o3": {
+   "provider": "openai",
+   "source": "https://platform.openai.com/docs/pricing",
+   "periods": [
+    {
+     "from": null,
+     "tiers": [
+      {
+       "above": 0,
+       "input": 2,
+       "output": 8,
+       "cache_read": 0.5
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
