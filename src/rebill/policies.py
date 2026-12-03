@@ -9,7 +9,7 @@ the prompt; those build on the same interface.
 from __future__ import annotations
 
 import fnmatch
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from rebill.model import Session, Turn, Usage
 from rebill.pricing import normalize_model
@@ -75,3 +75,73 @@ class SwapModel:
             usage=scale_usage(turn.usage, self.token_scale),
             recorded_cost=None,
         )
+
+
+@dataclass
+class CacheTTL:
+    """Replay each thread with a different prompt-cache lifetime (``"5m"``, ``"1h"``...).
+
+    Longer lifetime: a request that missed only because the gap since the previous
+    request outlived the old cache, and would fit inside the new one, reads back
+    what the previous request had cached instead of writing it again. Shorter
+    lifetime: a hit after a gap the new cache would not survive becomes a write.
+    Either way every cache write is billed at the new lifetime's rate.
+
+    Held fixed: request timing, contents and order. Requests that missed for other
+    reasons (compaction, a changed prefix, a model switch) are left as they were.
+    """
+
+    ttl: str
+    _plans: dict[str, dict[str, Turn]] = field(default_factory=dict, repr=False)
+
+    def __post_init__(self) -> None:
+        from rebill.timeline import TTL_SECONDS
+
+        if self.ttl not in TTL_SECONDS:
+            raise ValueError(f"cache ttl must be one of {', '.join(TTL_SECONDS)}")
+
+    def _plan(self, session: Session) -> dict[str, Turn]:
+        from rebill.timeline import TTL_SECONDS, threads
+
+        limit = TTL_SECONDS[self.ttl]
+        plan: dict[str, Turn] = {}
+        for steps in threads(session).values():
+            for step in steps:
+                if step.ttl is None:
+                    continue  # this thread never used a prompt cache we can re-time
+                u = step.turn.usage
+                read, write = u.cache_read, u.cache_write
+                fits = step.gap is not None and step.gap <= limit
+                if step.kind == "idle-rebuild" and fits:
+                    recovered = min(write, max(step.prior_prefix - read, 0))
+                    read, write = read + recovered, write - recovered
+                elif step.kind == "hit" and step.gap is not None and not fits:
+                    read, write = 0, write + read
+                usage = Usage(
+                    input=u.input,
+                    output=u.output,
+                    cache_read=read,
+                    cache_writes={self.ttl: write},
+                    reasoning=u.reasoning,
+                )
+                if usage != u:
+                    plan[step.turn.id] = replace(step.turn, usage=usage, recorded_cost=None)
+        return plan
+
+    def __call__(self, session: Session, turn: Turn) -> Turn:
+        key = f"{session.agent}:{session.id}"
+        if key not in self._plans:
+            self._plans[key] = self._plan(session)
+        return self._plans[key].get(turn.id, turn)
+
+
+@dataclass(frozen=True)
+class Chain:
+    """Apply several policies in order (for example a cache lifetime, then a model)."""
+
+    policies: tuple
+
+    def __call__(self, session: Session, turn: Turn) -> Turn:
+        for policy in self.policies:
+            turn = policy(session, turn)
+        return turn
