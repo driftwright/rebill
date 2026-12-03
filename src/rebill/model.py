@@ -13,6 +13,11 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from types import MappingProxyType
 
+STANDARD = "standard"
+# How a request was served, as far as price goes. Importers map each provider's
+# wording onto these (Codex's "priority" tier is "fast").
+MODES = (STANDARD, "batch", "flex", "fast", "ultrafast", "priority")
+
 
 def _frozen(mapping: Mapping[str, int] | None) -> Mapping[str, int]:
     return MappingProxyType({k: int(v) for k, v in (mapping or {}).items() if v})
@@ -90,6 +95,9 @@ class Turn:
     ``tool_results`` holds the estimated token size of each tool result that
     entered the conversation just before this request, when the transcript has
     the content.
+    ``mode`` is how the request was served (one of ``MODES``) and ``geo`` where
+    inference ran (``"us"``, ``"global"``), when the transcript records them;
+    both change the price, not the tokens.
     """
 
     id: str
@@ -101,6 +109,8 @@ class Turn:
     recorded_cost: float | None = None
     thread: str = "main"
     tool_results: tuple[int, ...] = ()
+    mode: str = STANDARD
+    geo: str | None = None
 
 
 @dataclass

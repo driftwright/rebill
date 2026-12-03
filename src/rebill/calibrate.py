@@ -102,7 +102,7 @@ def check(sessions: Iterable[Session], book: PriceBook, worst: int = 3) -> list[
             mc.turns += 1
             mc.recorded += turn.recorded_cost
             samples.setdefault(turn.model, []).append(turn)
-            cost = book.cost(turn.usage, turn.model, turn.timestamp)
+            cost = book.price(turn)
             if cost is None:
                 continue
             mc.computed = (mc.computed or 0.0) + cost.total

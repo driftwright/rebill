@@ -109,3 +109,103 @@ def test_bundled_table_is_internally_consistent():
             for tier in period.tiers:
                 r = tier.rates
                 assert r.cache_read <= r.input <= r.output
+
+
+MTOK = Usage(
+    input=1_000_000, output=1_000_000, cache_read=1_000_000, cache_writes={"5m": 1_000_000}
+)
+
+
+def test_anthropic_fast_mode_has_its_own_rates_and_cache_multipliers_on_top():
+    book = PriceBook.default()
+    cost = book.cost(MTOK, "claude-opus-5-5", mode="fast")
+    assert (cost.input, cost.output) == pytest.approx((8, 40))
+    # Opus 5.5 reads cache at 0.05x and writes 5-minute entries at 1.25x of input.
+    assert cost.cache_read == pytest.approx(0.4)
+    assert cost.cache_write == pytest.approx(10)
+    assert cost.notes == ()
+
+
+def test_batch_and_flex_halve_every_bucket():
+    book = PriceBook.default()
+    standard = book.cost(MTOK, "claude-sonnet-4-6")
+    batch = book.cost(MTOK, "claude-sonnet-4-6", mode="batch")
+    assert batch.total == pytest.approx(standard.total / 2)
+    assert batch.cache_write == pytest.approx(standard.cache_write / 2)
+    gpt = Usage(input=1_000_000, output=1_000_000, cache_read=1_000_000)
+    assert book.cost(gpt, "gpt-5", mode="flex").total == pytest.approx((1.25 + 10 + 0.125) / 2)
+
+
+def test_openai_fast_rates_follow_the_long_context_tier():
+    book = PriceBook.default()
+    assert book.cost(Usage(output=1_000_000), "gpt-5", mode="fast").output == pytest.approx(20)
+    long = Usage(input=300_000)
+    assert book.cost(long, "gpt-6.2-sol", mode="fast").input == pytest.approx(0.3 * 8)
+
+
+def test_ultrafast_price_changes_on_its_dated_period():
+    book = PriceBook.default()
+    u = Usage(input=100_000)  # short context
+    promo = book.cost(u, "gpt-6.2-sol", date(2027, 2, 28), mode="ultrafast")
+    assert promo.input == pytest.approx(0.1 * 6)
+    listed = book.cost(u, "gpt-6.2-sol", date(2027, 3, 1), mode="ultrafast")
+    assert listed.input == pytest.approx(0.1 * 12)
+    assert book.cost(u, "gpt-6.2-sol", date(2027, 3, 1)).input == pytest.approx(0.1 * 2)
+
+
+def test_us_inference_is_1_1x_and_global_is_standard():
+    book = PriceBook.default()
+    standard = book.cost(MTOK, "claude-opus-5-5").total
+    assert book.cost(MTOK, "claude-opus-5-5", geo="us").total == pytest.approx(standard * 1.1)
+    for geo in ("global", "not_available", None):
+        assert book.cost(MTOK, "claude-opus-5-5", geo=geo).total == pytest.approx(standard)
+    fast_us = book.cost(MTOK, "claude-opus-5-5", mode="fast", geo="us")
+    assert fast_us.total == pytest.approx(
+        book.cost(MTOK, "claude-opus-5-5", mode="fast").total * 1.1
+    )
+
+
+def test_unpriced_mode_or_geo_is_priced_at_standard_with_a_note():
+    book = PriceBook.default()
+    u = Usage(input=1_000_000)
+    cost = book.cost(u, "claude-haiku-4-5", mode="fast")
+    assert cost.input == pytest.approx(1)
+    assert cost.notes == ("no fast price for claude-haiku-4-5; priced at standard",)
+    eu = book.cost(u, "claude-haiku-4-5", geo="eu")
+    assert eu.input == pytest.approx(1)
+    assert "no eu inference price" in eu.notes[0]
+
+
+def test_price_uses_the_turns_mode_and_geo():
+    from rebill import Turn
+
+    book = PriceBook.default()
+    turn = Turn("t", "claude-opus-5-5", Usage(output=1_000_000), mode="fast", geo="us")
+    assert book.price(turn).output == pytest.approx(44)
+
+
+def test_override_tables_merge_mode_and_geo_scales():
+    base = PriceBook.default()
+    extra = PriceBook.from_dict({"models": {}, "geo_scales": {"anthropic": {"eu": 1.2}}})
+    book = base.merged(extra)
+    u = Usage(input=1_000_000)
+    assert book.cost(u, "claude-opus-5-5", geo="eu").input == pytest.approx(4.8)
+    assert book.cost(u, "claude-opus-5-5", geo="us").input == pytest.approx(4.4)
+    assert book.cost(u, "claude-opus-5-5", mode="batch").input == pytest.approx(2)
+
+
+def test_modes_cannot_redefine_standard():
+    doc = {
+        "models": {
+            "m": {
+                "periods": [
+                    {
+                        "tiers": [{"input": 1, "output": 1}],
+                        "modes": {"standard": [{"input": 2, "output": 2}]},
+                    }
+                ]
+            }
+        }
+    }
+    with pytest.raises(ValueError, match="standard prices go in tiers"):
+        PriceBook.from_dict(doc)

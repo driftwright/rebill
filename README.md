@@ -211,6 +211,12 @@ the same order: tool-output cap, compaction, cache lifetime, model.
   writes included, the way the providers bill them.
 - **Dated prices.** A model's price can change on a date; each request is priced
   with the period in force when it was made.
+- **Served how, and where.** A request run in batch, flex, fast or ultrafast mode,
+  or pinned to US-only inference, is priced that way when the transcript says so.
+  Fast and ultrafast have their own per-model rates (cache multipliers on top);
+  batch and flex are half price on every bucket; Anthropic's US-only inference is
+  1.1x on top of everything. A mode with no listed price for that model is priced
+  at standard with a note, not guessed.
 - **No silent zeros.** A request on a model with no price is counted and flagged,
   never billed as $0. Add prices with `--prices my-prices.json`; the file uses the
   same format as [the bundled table](src/rebill/data/prices.json) and wins over it.

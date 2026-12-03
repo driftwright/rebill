@@ -2,7 +2,7 @@
  "schema": 1,
  "as_of": "2026-12-03",
  "unit": "USD per million tokens",
- "notes": "Standard (non-batch, global) list prices. Override or extend with --prices.",
+ "notes": "Standard (global) list prices per model, with per-model tiers for modes priced on their own (fast, ultrafast). Batch and flex are mode_scales on standard prices; geo_scales add where-inference-ran multipliers. Override with --prices.",
  "aliases": {
   "gpt-5-codex": "gpt-5",
   "gpt-5.1-codex": "gpt-5.1",
@@ -70,7 +70,21 @@
         "1h": 16
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 16,
+        "output": 80,
+        "cache_read": 0.4,
+        "cache_write": {
+         "5m": 20.0,
+         "1h": 32.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -185,7 +199,21 @@
         "1h": 16
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 16,
+        "output": 80,
+        "cache_read": 0.4,
+        "cache_write": {
+         "5m": 20.0,
+         "1h": 32.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -269,7 +297,21 @@
         "1h": 10
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 30,
+        "output": 150,
+        "cache_read": 3.0,
+        "cache_write": {
+         "5m": 37.5,
+         "1h": 60.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -332,7 +374,21 @@
         "1h": 10
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 10,
+        "output": 50,
+        "cache_read": 1.0,
+        "cache_write": {
+         "5m": 12.5,
+         "1h": 20.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -353,7 +409,21 @@
         "1h": 8
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 8,
+        "output": 40,
+        "cache_read": 0.4,
+        "cache_write": {
+         "5m": 10.0,
+         "1h": 16.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -495,7 +565,17 @@
        "output": 8,
        "cache_read": 0.5
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 3.5,
+        "output": 14.0,
+        "cache_read": 0.875
+       }
+      ]
+     }
     }
    ]
   },
@@ -512,7 +592,17 @@
        "output": 1.6,
        "cache_read": 0.1
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 0.7,
+        "output": 2.8,
+        "cache_read": 0.175
+       }
+      ]
+     }
     }
    ]
   },
@@ -529,7 +619,17 @@
        "output": 10,
        "cache_read": 1.25
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 4.25,
+        "output": 17.0,
+        "cache_read": 2.125
+       }
+      ]
+     }
     }
    ]
   },
@@ -546,7 +646,17 @@
        "output": 0.6,
        "cache_read": 0.075
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 0.25,
+        "output": 1.0,
+        "cache_read": 0.125
+       }
+      ]
+     }
     }
    ]
   },
@@ -563,7 +673,17 @@
        "output": 10,
        "cache_read": 0.125
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 2.5,
+        "output": 20.0,
+        "cache_read": 0.25
+       }
+      ]
+     }
     }
    ]
   },
@@ -580,7 +700,17 @@
        "output": 2,
        "cache_read": 0.025
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 0.45,
+        "output": 3.6,
+        "cache_read": 0.045
+       }
+      ]
+     }
     }
    ]
   },
@@ -614,7 +744,17 @@
        "output": 10,
        "cache_read": 0.125
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 2.5,
+        "output": 20.0,
+        "cache_read": 0.25
+       }
+      ]
+     }
     }
    ]
   },
@@ -631,7 +771,17 @@
        "output": 14,
        "cache_read": 0.175
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 3.5,
+        "output": 28.0,
+        "cache_read": 0.35
+       }
+      ]
+     }
     }
    ]
   },
@@ -671,7 +821,17 @@
        "output": 22.5,
        "cache_read": 0.5
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 5.0,
+        "output": 30.0,
+        "cache_read": 0.5
+       }
+      ]
+     }
     }
    ]
   },
@@ -688,7 +848,17 @@
        "output": 4.5,
        "cache_read": 0.075
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 1.5,
+        "output": 9.0,
+        "cache_read": 0.15
+       }
+      ]
+     }
     }
    ]
   },
@@ -728,7 +898,17 @@
        "output": 45,
        "cache_read": 1
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 12.5,
+        "output": 75.0,
+        "cache_read": 1.25
+       }
+      ]
+     }
     }
    ]
   },
@@ -759,7 +939,31 @@
         "12h": 1
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 0.4,
+        "output": 2.4,
+        "cache_read": 0.04,
+        "cache_write": {
+         "30m": 0.5,
+         "12h": 1.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 0.8,
+        "output": 3.6,
+        "cache_read": 0.08,
+        "cache_write": {
+         "30m": 1.0,
+         "12h": 2.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -790,7 +994,31 @@
         "12h": 25
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 10.0,
+        "output": 60.0,
+        "cache_read": 1.0,
+        "cache_write": {
+         "30m": 12.5,
+         "12h": 25.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 20.0,
+        "output": 90.0,
+        "cache_read": 2.0,
+        "cache_write": {
+         "30m": 25.0,
+         "12h": 50.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -821,7 +1049,31 @@
         "12h": 10
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 4.0,
+        "output": 24.0,
+        "cache_read": 0.4,
+        "cache_write": {
+         "30m": 5.0,
+         "12h": 10.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 8.0,
+        "output": 36.0,
+        "cache_read": 0.8,
+        "cache_write": {
+         "30m": 10.0,
+         "12h": 20.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -852,7 +1104,53 @@
         "12h": 50
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 20.0,
+        "output": 100.0,
+        "cache_read": 2.0,
+        "cache_write": {
+         "30m": 25.0,
+         "12h": 50.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 40.0,
+        "output": 150.0,
+        "cache_read": 4.0,
+        "cache_write": {
+         "30m": 50.0,
+         "12h": 100.0
+        }
+       }
+      ],
+      "ultrafast": [
+       {
+        "above": 0,
+        "input": 60.0,
+        "output": 300.0,
+        "cache_read": 6.0,
+        "cache_write": {
+         "30m": 75.0,
+         "12h": 150.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 120.0,
+        "output": 450.0,
+        "cache_read": 12.0,
+        "cache_write": {
+         "30m": 150.0,
+         "12h": 300.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -883,7 +1181,31 @@
         "12h": 0.5
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 0.2,
+        "output": 1.0,
+        "cache_read": 0.02,
+        "cache_write": {
+         "30m": 0.25,
+         "12h": 0.5
+        }
+       },
+       {
+        "above": 272000,
+        "input": 0.4,
+        "output": 1.5,
+        "cache_read": 0.04,
+        "cache_write": {
+         "30m": 0.5,
+         "12h": 1.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -914,7 +1236,31 @@
         "12h": 10
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 4.0,
+        "output": 20.0,
+        "cache_read": 0.4,
+        "cache_write": {
+         "30m": 5.0,
+         "12h": 10.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 8.0,
+        "output": 30.0,
+        "cache_read": 0.8,
+        "cache_write": {
+         "30m": 10.0,
+         "12h": 20.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -945,7 +1291,53 @@
         "12h": 10
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 4.0,
+        "output": 20.0,
+        "cache_read": 0.2,
+        "cache_write": {
+         "30m": 5.0,
+         "12h": 10.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 8.0,
+        "output": 30.0,
+        "cache_read": 0.4,
+        "cache_write": {
+         "30m": 10.0,
+         "12h": 20.0
+        }
+       }
+      ],
+      "ultrafast": [
+       {
+        "above": 0,
+        "input": 12.0,
+        "output": 60.0,
+        "cache_read": 0.6,
+        "cache_write": {
+         "30m": 15.0,
+         "12h": 30.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 24.0,
+        "output": 90.0,
+        "cache_read": 1.2,
+        "cache_write": {
+         "30m": 30.0,
+         "12h": 60.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -976,7 +1368,31 @@
         "12h": 5
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 2.0,
+        "output": 10.0,
+        "cache_read": 0.1,
+        "cache_write": {
+         "30m": 2.5,
+         "12h": 5.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 4.0,
+        "output": 15.0,
+        "cache_read": 0.2,
+        "cache_write": {
+         "30m": 5.0,
+         "12h": 10.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -1007,7 +1423,124 @@
         "12h": 40
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 16.0,
+        "output": 80.0,
+        "cache_read": 0.8,
+        "cache_write": {
+         "30m": 20.0,
+         "12h": 40.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 32.0,
+        "output": 120.0,
+        "cache_read": 1.6,
+        "cache_write": {
+         "30m": 40.0,
+         "12h": 80.0
+        }
+       }
+      ],
+      "ultrafast": [
+       {
+        "above": 0,
+        "input": 24.0,
+        "output": 120.0,
+        "cache_read": 1.2,
+        "cache_write": {
+         "30m": 30.0,
+         "12h": 60.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 48.0,
+        "output": 180.0,
+        "cache_read": 2.4,
+        "cache_write": {
+         "30m": 60.0,
+         "12h": 120.0
+        }
+       }
+      ]
+     }
+    },
+    {
+     "from": "2027-03-01",
+     "tiers": [
+      {
+       "above": 0,
+       "input": 8,
+       "output": 40,
+       "cache_read": 0.4,
+       "cache_write": {
+        "30m": 10,
+        "12h": 20
+       }
+      },
+      {
+       "above": 272000,
+       "input": 16,
+       "output": 60,
+       "cache_read": 0.8,
+       "cache_write": {
+        "30m": 20,
+        "12h": 40
+       }
+      }
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 16.0,
+        "output": 80.0,
+        "cache_read": 0.8,
+        "cache_write": {
+         "30m": 20.0,
+         "12h": 40.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 32.0,
+        "output": 120.0,
+        "cache_read": 1.6,
+        "cache_write": {
+         "30m": 40.0,
+         "12h": 80.0
+        }
+       }
+      ],
+      "ultrafast": [
+       {
+        "above": 0,
+        "input": 48.0,
+        "output": 240.0,
+        "cache_read": 2.4,
+        "cache_write": {
+         "30m": 60.0,
+         "12h": 120.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 96.0,
+        "output": 360.0,
+        "cache_read": 4.8,
+        "cache_write": {
+         "30m": 120.0,
+         "12h": 240.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -1038,7 +1571,124 @@
         "12h": 10
        }
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 4.0,
+        "output": 20.0,
+        "cache_read": 0.2,
+        "cache_write": {
+         "30m": 5.0,
+         "12h": 10.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 8.0,
+        "output": 30.0,
+        "cache_read": 0.4,
+        "cache_write": {
+         "30m": 10.0,
+         "12h": 20.0
+        }
+       }
+      ],
+      "ultrafast": [
+       {
+        "above": 0,
+        "input": 6.0,
+        "output": 30.0,
+        "cache_read": 0.3,
+        "cache_write": {
+         "30m": 7.5,
+         "12h": 15.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 12.0,
+        "output": 45.0,
+        "cache_read": 0.6,
+        "cache_write": {
+         "30m": 15.0,
+         "12h": 30.0
+        }
+       }
+      ]
+     }
+    },
+    {
+     "from": "2027-03-01",
+     "tiers": [
+      {
+       "above": 0,
+       "input": 2,
+       "output": 10,
+       "cache_read": 0.1,
+       "cache_write": {
+        "30m": 2.5,
+        "12h": 5
+       }
+      },
+      {
+       "above": 272000,
+       "input": 4,
+       "output": 15,
+       "cache_read": 0.2,
+       "cache_write": {
+        "30m": 5,
+        "12h": 10
+       }
+      }
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 4.0,
+        "output": 20.0,
+        "cache_read": 0.2,
+        "cache_write": {
+         "30m": 5.0,
+         "12h": 10.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 8.0,
+        "output": 30.0,
+        "cache_read": 0.4,
+        "cache_write": {
+         "30m": 10.0,
+         "12h": 20.0
+        }
+       }
+      ],
+      "ultrafast": [
+       {
+        "above": 0,
+        "input": 12.0,
+        "output": 60.0,
+        "cache_read": 0.6,
+        "cache_write": {
+         "30m": 15.0,
+         "12h": 30.0
+        }
+       },
+       {
+        "above": 272000,
+        "input": 24.0,
+        "output": 90.0,
+        "cache_read": 1.2,
+        "cache_write": {
+         "30m": 30.0,
+         "12h": 60.0
+        }
+       }
+      ]
+     }
     }
    ]
   },
@@ -1055,9 +1705,33 @@
        "output": 8,
        "cache_read": 0.5
       }
-     ]
+     ],
+     "modes": {
+      "fast": [
+       {
+        "above": 0,
+        "input": 3.5,
+        "output": 14.0,
+        "cache_read": 0.875
+       }
+      ]
+     }
     }
    ]
+  }
+ },
+ "mode_scales": {
+  "anthropic": {
+   "batch": 0.5
+  },
+  "openai": {
+   "batch": 0.5,
+   "flex": 0.5
+  }
+ },
+ "geo_scales": {
+  "anthropic": {
+   "us": 1.1
   }
  }
 }

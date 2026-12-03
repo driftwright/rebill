@@ -111,7 +111,7 @@ def bill(
             key = key_of(session, recorded)
             out = reprice(session, recorded) if reprice else recorded
             for turn in out if isinstance(out, (list, tuple)) else (out,):
-                cost = book.cost(turn.usage, turn.model, turn.timestamp)
+                cost = book.price(turn)
                 lines.setdefault(key, Line(key)).add(turn, cost)
                 total.add(turn, cost)
     ordered = sorted(lines.values(), key=lambda line: (-line.cost.total, line.key))

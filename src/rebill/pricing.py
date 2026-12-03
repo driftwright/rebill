@@ -5,6 +5,13 @@ and each period to *tiers* (a price that applies when a request's prompt is
 larger than a threshold, e.g. Anthropic's 200k long-context rate or OpenAI's
 272k one). A tier is chosen per request, from that request's whole prompt,
 including cache reads and writes, which is how both providers bill it.
+
+A request can also be served in a *mode* other than standard: ``batch``,
+``flex``, ``fast`` or ``ultrafast``. A period may list its own tiers for a mode
+(fast mode is priced per model); otherwise the book's per-provider mode scale
+applies (batch and flex are half price on every bucket). Where inference ran
+(``geo``) can add a per-provider multiplier on top, such as Anthropic's 1.1x for
+US-only inference.
 """
 
 from __future__ import annotations
@@ -19,9 +26,11 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from rebill.model import Usage
+from rebill.model import STANDARD, Turn, Usage
 
 PER = 1_000_000
+# Values that mean "default routing" wherever a provider reports one.
+GLOBAL_GEOS = frozenset({"", "global", "not_available"})
 
 
 @dataclass(frozen=True)
@@ -43,17 +52,27 @@ class Tier:
     rates: Rates
 
 
+def _tier_for(tiers: tuple[Tier, ...], prompt_tokens: int) -> Tier:
+    chosen = tiers[0]
+    for tier in tiers:
+        if prompt_tokens > tier.above >= chosen.above:
+            chosen = tier
+    return chosen
+
+
 @dataclass(frozen=True)
 class Period:
     start: date | None
     tiers: tuple[Tier, ...]
+    modes: Mapping[str, tuple[Tier, ...]] = field(default_factory=dict)
 
-    def tier_for(self, prompt_tokens: int) -> Tier:
-        chosen = self.tiers[0]
-        for tier in self.tiers:
-            if prompt_tokens > tier.above >= chosen.above:
-                chosen = tier
-        return chosen
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "modes", MappingProxyType(dict(self.modes)))
+
+    def tier_for(self, prompt_tokens: int, mode: str = STANDARD) -> Tier:
+        """The tier for a prompt of this size; ``mode`` must be one this period lists."""
+        tiers = self.tiers if mode == STANDARD else self.modes[mode]
+        return _tier_for(tiers, prompt_tokens)
 
 
 @dataclass(frozen=True)
@@ -101,6 +120,15 @@ class Cost:
             notes=tuple(dict.fromkeys(self.notes + other.notes)),
         )
 
+    def scaled(self, factor: float, *notes: str) -> Cost:
+        return Cost(
+            input=self.input * factor,
+            output=self.output * factor,
+            cache_read=self.cache_read * factor,
+            cache_write=self.cache_write * factor,
+            notes=tuple(dict.fromkeys(self.notes + notes)),
+        )
+
 
 _PREFIX = re.compile(r"^(?:(?:us|eu|apac|global)\.)?(?:anthropic|openai)[./]")
 _DATE_SUFFIX = re.compile(r"(?:-\d{8}|-\d{4}-\d{2}-\d{2}|@\d{8})$")
@@ -132,43 +160,68 @@ def _rates(raw: Mapping[str, Any]) -> Rates:
     )
 
 
+def _tiers(key: str, raw: Any) -> tuple[Tier, ...]:
+    tiers = tuple(
+        sorted((Tier(int(t.get("above", 0)), _rates(t)) for t in raw), key=lambda t: t.above)
+    )
+    if not tiers:
+        raise ValueError(f"{key}: a price period needs at least one tier")
+    return tiers
+
+
 def _model(key: str, raw: Mapping[str, Any]) -> ModelPrice:
     periods = []
     for p in raw["periods"]:
         start = date.fromisoformat(p["from"]) if p.get("from") else None
-        tiers = tuple(
-            sorted(
-                (Tier(int(t.get("above", 0)), _rates(t)) for t in p["tiers"]),
-                key=lambda t: t.above,
-            )
-        )
-        if not tiers:
-            raise ValueError(f"{key}: a price period needs at least one tier")
-        periods.append(Period(start, tiers))
+        modes = {m: _tiers(f"{key} {m}", t) for m, t in p.get("modes", {}).items()}
+        if STANDARD in modes:
+            raise ValueError(f"{key}: standard prices go in tiers, not modes")
+        periods.append(Period(start, _tiers(key, p["tiers"]), modes))
     if not periods:
         raise ValueError(f"{key}: no price periods")
     return ModelPrice(key, raw.get("provider"), tuple(periods), raw.get("source"))
 
 
+Scales = Mapping[str, Mapping[str, float]]
+
+
+def _scales(raw: Scales | None) -> dict[str, dict[str, float]]:
+    return {p: {k: float(v) for k, v in m.items()} for p, m in (raw or {}).items()}
+
+
 class PriceBook:
-    """A set of model prices plus aliases (``gpt-5-codex`` is priced as ``gpt-5``)."""
+    """A set of model prices plus aliases (``gpt-5-codex`` is priced as ``gpt-5``).
+
+    ``mode_scales`` and ``geo_scales`` map a provider to multipliers on its
+    standard prices: ``{"anthropic": {"batch": 0.5}}``, ``{"anthropic": {"us": 1.1}}``.
+    """
 
     def __init__(
         self,
         models: Mapping[str, ModelPrice],
         aliases: Mapping[str, str] | None = None,
         as_of: str | None = None,
+        mode_scales: Scales | None = None,
+        geo_scales: Scales | None = None,
     ) -> None:
         self._models = {normalize_model(k): v for k, v in models.items()}
         self._aliases = {normalize_model(k): normalize_model(v) for k, v in (aliases or {}).items()}
         self.as_of = as_of
+        self._mode_scales = _scales(mode_scales)
+        self._geo_scales = _scales(geo_scales)
 
     @classmethod
     def from_dict(cls, doc: Mapping[str, Any]) -> PriceBook:
         if doc.get("schema", 1) != 1:
             raise ValueError(f"unsupported price table schema {doc.get('schema')!r}")
         models = {k: _model(k, v) for k, v in doc.get("models", {}).items()}
-        return cls(models, doc.get("aliases"), doc.get("as_of"))
+        return cls(
+            models,
+            doc.get("aliases"),
+            doc.get("as_of"),
+            doc.get("mode_scales"),
+            doc.get("geo_scales"),
+        )
 
     @classmethod
     def load(cls, path: str | Path) -> PriceBook:
@@ -184,6 +237,14 @@ class PriceBook:
         book = PriceBook({}, as_of=override.as_of or self.as_of)
         book._models = {**self._models, **override._models}
         book._aliases = {**self._aliases, **override._aliases}
+        for mine, theirs, name in (
+            (self._mode_scales, override._mode_scales, "_mode_scales"),
+            (self._geo_scales, override._geo_scales, "_geo_scales"),
+        ):
+            merged = {p: dict(m) for p, m in mine.items()}
+            for provider, scales in theirs.items():
+                merged.setdefault(provider, {}).update(scales)
+            setattr(book, name, merged)
         return book
 
     def __contains__(self, model: str) -> bool:
@@ -200,12 +261,45 @@ class PriceBook:
             key = self._aliases[key]
         return self._models.get(key)
 
-    def cost(self, usage: Usage, model: str, when: datetime | date | None = None) -> Cost | None:
-        """Price one request; ``None`` when the model isn't in the book."""
+    def cost(
+        self,
+        usage: Usage,
+        model: str,
+        when: datetime | date | None = None,
+        mode: str = STANDARD,
+        geo: str | None = None,
+    ) -> Cost | None:
+        """Price one request; ``None`` when the model isn't in the book.
+
+        A mode or geo the book has no price for is priced at standard, global
+        rates, with a note saying so, rather than guessed.
+        """
         price = self.lookup(model)
         if price is None:
             return None
-        return price_usage(usage, price.period_at(when).tier_for(usage.prompt).rates)
+        period = price.period_at(when)
+        provider = price.provider or ""
+        factor = 1.0
+        notes: list[str] = []
+        listed = mode if mode == STANDARD or mode in period.modes else STANDARD
+        if listed != mode:
+            scale = self._mode_scales.get(provider, {}).get(mode)
+            if scale is None:
+                notes.append(f"no {mode} price for {price.key}; priced at standard")
+            else:
+                factor *= scale
+        if geo is not None and geo.lower() not in GLOBAL_GEOS:
+            scale = self._geo_scales.get(provider, {}).get(geo.lower())
+            if scale is None:
+                notes.append(f"no {geo} inference price for {price.key}; priced at global")
+            else:
+                factor *= scale
+        cost = price_usage(usage, period.tier_for(usage.prompt, listed).rates)
+        return cost.scaled(factor, *notes) if factor != 1.0 or notes else cost
+
+    def price(self, turn: Turn) -> Cost | None:
+        """Price a request as it was served: its model, date, mode and geo."""
+        return self.cost(turn.usage, turn.model, turn.timestamp, turn.mode, turn.geo)
 
 
 def price_usage(usage: Usage, rates: Rates) -> Cost:

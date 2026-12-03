@@ -397,7 +397,7 @@ def cmd_timeline(args: argparse.Namespace) -> int:
         for step in steps:
             t, u = step.turn, step.turn.usage
             counts[step.kind] += 1
-            cost = book.cost(u, t.model, t.timestamp)
+            cost = book.price(t)
             if step.kind == "idle-rebuild" and cost is not None:
                 idle_cost += cost.cache_write
             when = t.timestamp.strftime("%H:%M:%S") if t.timestamp else "-"
@@ -492,15 +492,22 @@ def cmd_prices(args: argparse.Namespace) -> int:
         if want and want.lower().replace(".", "-") not in key:
             continue
         for period in price.periods:
-            for tier in period.tiers:
-                r = tier.rates
-                writes = " ".join(f"{k}={v:g}" for k, v in r.cache_write.items())
-                when = f" from {period.start}" if period.start else ""
-                above = f" above {tier.above:,} prompt tokens" if tier.above else ""
-                print(
-                    f"{key}{when}{above}: in {r.input:g}  out {r.output:g}"
-                    f"  cache read {r.cache_read:g}  {writes}".rstrip()
-                )
+            when = f" from {period.start}" if period.start else ""
+            groups = [("", period.tiers), *((f" {m}", t) for m, t in period.modes.items())]
+            for mode, tiers in groups:
+                for tier in tiers:
+                    r = tier.rates
+                    writes = " ".join(f"{k}={v:g}" for k, v in r.cache_write.items())
+                    above = f" above {tier.above:,} prompt tokens" if tier.above else ""
+                    print(
+                        f"{key}{mode}{when}{above}: in {r.input:g}  out {r.output:g}"
+                        f"  cache read {r.cache_read:g}  {writes}".rstrip()
+                    )
+    if not want:
+        for label, scales in (("mode", book._mode_scales), ("geo", book._geo_scales)):
+            for provider, by_name in sorted(scales.items()):
+                for name, factor in sorted(by_name.items()):
+                    print(f"{provider} {name} ({label}): x{factor:g} on standard prices")
     return 0
 
 
