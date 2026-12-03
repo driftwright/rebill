@@ -4,7 +4,7 @@ All notable changes to rebill. The `--json` output follows its own `format`
 number, described in [docs/json.md](docs/json.md); a change to it is called out
 here.
 
-## 0.1.3 (unreleased)
+## 0.1.3 (2026-12-03)
 
 - Claude Code: a response copied into another session's transcript (a fork or a
   resumed session that rewrites `sessionId`) is billed once, in the session
