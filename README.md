@@ -16,7 +16,9 @@ Claude Code, Codex CLI, OpenCode and Gemini CLI, with session totals from GitHub
 Copilot CLI, and for your own Anthropic, OpenAI and Google SDK calls once you log
 them. See [ROADMAP.md](ROADMAP.md).
 
-Example output in this README uses illustrative numbers.
+Example output in this README uses illustrative numbers. For real output of
+`rebill report` and `rebill gate` on sample transcripts, see
+[docs/examples.md](docs/examples.md).
 
 ## Install
 
