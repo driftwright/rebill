@@ -128,3 +128,80 @@ def build(settings: Settings) -> Built:
         steps.append(built.swap)
     built.policy = Chain(tuple(steps))
     return built
+
+
+@dataclass(frozen=True)
+class Scenario:
+    name: str
+    settings: Settings
+
+
+def _load_toml(path: str) -> dict[str, Any]:
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # Python 3.10
+        import tomli as tomllib  # type: ignore[no-redef]
+    with open(path, "rb") as fh:
+        return tomllib.load(fh)
+
+
+def load_file(path: str) -> tuple[Settings, list[Scenario]]:
+    """Read a policy file: an optional ``[base]`` table and ``[scenario.NAME]`` tables.
+
+    ::
+
+        [base]
+        cache_ttl = "1h"
+
+        [scenario.sonnet-main]
+        model = "claude-sonnet-4-6"
+        scope = "main"
+
+        [scenario.tight]
+        compact_at = "60k"
+        cap_tool_output = "4k"
+
+    Every scenario starts from ``[base]``.
+    """
+    doc = _load_toml(path)
+    unknown = set(doc) - {"base", "scenario"}
+    if unknown:
+        raise ValueError(f"{path}: unknown table(s) {', '.join(sorted(unknown))}")
+    base = Settings.from_mapping(doc.get("base", {}))
+    scenarios = []
+    for name, table in doc.get("scenario", {}).items():
+        if not isinstance(table, dict):
+            raise ValueError(f"{path}: scenario {name!r} must be a table")
+        try:
+            scenarios.append(Scenario(name, Settings.from_mapping(table, base)))
+        except ValueError as exc:
+            raise ValueError(f"{path}: scenario {name!r}: {exc}") from None
+    return base, scenarios
+
+
+def parse_sweep(spec: str) -> tuple[str, list[str]]:
+    """``"compact-at=60k,100k"`` -> ``("compact-at", ["60k", "100k"])``."""
+    key, sep, values = spec.partition("=")
+    items = [v.strip() for v in values.split(",") if v.strip()]
+    if not sep or not key.strip() or not items:
+        raise ValueError(f"sweep must look like KEY=V1,V2,...; got {spec!r}")
+    return key.strip(), items
+
+
+def expand(
+    base: Settings, scenarios: list[Scenario], sweeps: list[tuple[str, list[str]]]
+) -> list[Scenario]:
+    """Each scenario (or ``base`` alone) crossed with every combination of sweep values."""
+    if not sweeps:
+        return list(scenarios)
+    out = list(scenarios) or [Scenario("base", base)]
+    for key, values in sweeps:
+        out = [
+            Scenario(
+                f"{s.name} {key}={v}" if s.name != "base" else f"{key}={v}",
+                Settings.from_mapping({key: v}, s.settings),
+            )
+            for s in out
+            for v in values
+        ]
+    return out

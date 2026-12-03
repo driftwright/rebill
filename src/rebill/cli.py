@@ -15,7 +15,7 @@ from rebill.importers import AGENTS, Loaded, load_any
 from rebill.model import Session
 from rebill.policies import SCOPES
 from rebill.pricing import PriceBook
-from rebill.scenarios import Settings, build, parse_tokens
+from rebill.scenarios import Scenario, Settings, build, expand, load_file, parse_sweep, parse_tokens
 from rebill.sizing import calibrate
 from rebill.timeline import KINDS, TTL_SECONDS, threads
 
@@ -287,6 +287,84 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_compare(args: argparse.Namespace) -> int:
+    book = _book(args.prices)
+    try:
+        base, scenarios = load_file(args.policies) if args.policies else (Settings(), [])
+        scenarios = expand(base, scenarios, [parse_sweep(spec) for spec in args.sweep or []])
+    except (OSError, ValueError) as exc:
+        print(f"{exc}", file=sys.stderr)
+        return 2
+    if not scenarios:
+        print("Nothing to compare: give --policies FILE and/or --sweep KEY=V1,V2.", file=sys.stderr)
+        return 2
+    for sc in scenarios:
+        if sc.settings.model and sc.settings.model not in book:
+            print(f"{sc.name}: no price for {sc.settings.model!r}.", file=sys.stderr)
+            return 2
+    agents = tuple(args.agent) if args.agent else AGENTS
+    sessions = _filter(load_any(args.paths or None, agents=agents).sessions, args.since)
+    if not sessions:
+        print("No sessions found.", file=sys.stderr)
+        return 1
+    _, recorded = bill(sessions, book, group="total")
+    results: list[tuple[Scenario, Line, int]] = []
+    for sc in scenarios:
+        built = build(sc.settings)
+        _, line = bill(sessions, book, group="total", reprice=built.policy)
+        results.append((sc, line, built.compact.compactions if built.compact else 0))
+    if args.json:
+        doc = {
+            "prices_as_of": book.as_of,
+            "recorded": recorded.to_dict(),
+            "scenarios": [
+                {
+                    "name": sc.name,
+                    "settings": {k: getattr(sc.settings, k) for k in Settings.names()},
+                    "compactions": n,
+                    "total": line.to_dict(),
+                }
+                for sc, line, n in results
+            ],
+        }
+        json.dump(doc, sys.stdout, indent=2)
+        print()
+        return 0
+    base_cost = recorded.cost.total
+    cheapest = min(results, key=lambda r: r[1].cost.total)[0].name
+    table = [("scenario", "reqs", "cost", "change", "%", "")]
+    table.append(("recorded", str(recorded.turns), _money(base_cost), "", "", ""))
+    for sc, line, n in results:
+        change = line.cost.total - base_cost
+        pct = f"{change / base_cost * 100:+.1f}%" if base_cost else "n/a"
+        notes = []
+        if n:
+            notes.append(f"{n} compactions")
+        if sc.name == cheapest and change < 0:
+            notes.append("cheapest")
+        sign = "+" if change >= 0 else "-"
+        table.append(
+            (
+                sc.name,
+                str(line.turns),
+                _money(line.cost.total) + ("*" if line.unpriced_turns else ""),
+                f"{sign}{_money(abs(change))}",
+                pct,
+                ", ".join(notes),
+            )
+        )
+    widths = [max(len(r[i]) for r in table) for i in range(len(table[0]))]
+    for i, row in enumerate(table):
+        cells = [row[0].ljust(widths[0])]
+        cells += [c.rjust(w) for c, w in zip(row[1:5], widths[1:5], strict=True)]
+        print("  ".join([*cells, row[5]]).rstrip())
+        if i == 0:
+            print("  ".join("-" * w for w in widths[:5]))
+    if recorded.unpriced_turns:
+        print("\n* requests on models with no price are left out; add them with --prices FILE.")
+    return 0
+
+
 def _gap(seconds: float | None) -> str:
     if seconds is None:
         return "-"
@@ -480,6 +558,21 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("--top", type=int, help="show only the N most expensive rows")
     w.add_argument("--json", action="store_true", help="machine-readable output")
     w.set_defaults(func=cmd_whatif)
+
+    cp = sub.add_parser("compare", help="several what-ifs side by side (policy file, sweeps)")
+    cp.add_argument("paths", nargs="*", help="transcript files or directories (default: local)")
+    cp.add_argument("--policies", metavar="FILE", help="TOML file with [base] and [scenario.*]")
+    cp.add_argument(
+        "--sweep",
+        action="append",
+        metavar="KEY=V1,V2",
+        help="one scenario per value, e.g. compact-at=60k,100k (repeat to cross)",
+    )
+    cp.add_argument("--agent", action="append", choices=AGENTS)
+    cp.add_argument("--since", type=date.fromisoformat, help="only requests on/after YYYY-MM-DD")
+    cp.add_argument("--prices", help="JSON price table merged over the bundled one")
+    cp.add_argument("--json", action="store_true", help="machine-readable output")
+    cp.set_defaults(func=cmd_compare)
 
     t = sub.add_parser("timeline", help="cache hits and misses, request by request")
     t.add_argument("session", help="session id or a unique prefix of it")

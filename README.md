@@ -11,8 +11,8 @@ number traces back to a request in a transcript and a dated line in a price
 table.
 
 Status: early development. Billing, model swaps, cache-lifetime replays,
-tool-output caps and compaction replays work today for Claude Code, Codex CLI and
-OpenCode; policy files and sweeps are next. See [ROADMAP.md](ROADMAP.md).
+tool-output caps, compaction replays and side-by-side comparisons work today for
+Claude Code, Codex CLI and OpenCode. See [ROADMAP.md](ROADMAP.md).
 
 Example output in this README uses illustrative numbers.
 
@@ -22,7 +22,7 @@ Example output in this README uses illustrative numbers.
 pip install git+https://github.com/driftwright/rebill
 ```
 
-Python 3.10+, no runtime dependencies. Nothing leaves your machine: `rebill`
+Python 3.10+, no runtime dependencies beyond `tomli` on Python 3.10. Nothing leaves your machine: `rebill`
 reads local files and makes no network calls.
 
 ## Bill what happened
@@ -155,6 +155,47 @@ threshold was 27% more expensive, 60k saved 4% and 100k saved 1.7%. Only
 compacting earlier than the agent did can be replayed (compactions it really did
 are kept), and the re-reads an agent makes after losing detail to a summary are
 not modelled.
+
+## Compare several setups at once
+
+`rebill compare` bills the recorded sessions once and then each scenario, one
+row per scenario. Sweep a setting:
+
+```console
+$ rebill compare --sweep compact-at=20k,40k,60k,100k
+scenario          reqs    cost   change       %
+---------------  -----  ------  -------  ------
+recorded          9417  $39.73
+compact-at=20k   11116  $50.37  +$10.65  +26.8%  1699 compactions
+compact-at=40k    9716  $37.85   -$1.88   -4.7%  299 compactions, cheapest
+compact-at=60k    9502  $38.14   -$1.58   -4.0%  85 compactions
+compact-at=100k   9437  $39.05   -$0.67   -1.7%  20 compactions
+```
+
+or describe scenarios in a TOML file, each starting from an optional `[base]`:
+
+```toml
+[base]
+cache_ttl = "1h"
+
+[scenario.sonnet-main]
+model = "claude-sonnet-4-6"
+scope = "main"
+
+[scenario.tight]
+compact_at = "60k"
+cap_tool_output = "4k"
+```
+
+```console
+$ rebill compare --policies setups.toml --sweep summary-tokens=2k,8k
+```
+
+Settings are the `whatif` options (`model`, `only_model`, `scope`, `token_scale`,
+`cache_ttl`, `cap_tool_output`, `compact_at`, `summary_tokens`); dashes and
+underscores both work. Repeated `--sweep` flags are crossed with each other and
+with every scenario in the file. Within a scenario the policies always apply in
+the same order: tool-output cap, compaction, cache lifetime, model.
 
 ## How it counts
 

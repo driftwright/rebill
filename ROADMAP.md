@@ -39,12 +39,12 @@ CLI usable at every step. Order is the current plan, not a promise.
   the summary request, rebuilds the cache after it and carries the shorter
   history forward; reports the number of compactions. Policies may now add
   requests.
+- [x] **M14 Policy files and sweeps.** `rebill compare --policies FILE.toml
+  --sweep KEY=V1,V2`: `[base]` plus `[scenario.NAME]` tables, sweeps crossed with
+  each other and with the scenarios, one row per scenario.
 
 ## Next
 
-- [ ] **M14 Policy files and sweeps.** Describe several policies in one TOML file
-  and run them together; `--sweep compact-at=100k,150k,250k` prints one row per
-  value.
 - [ ] **M15 Pricing modifiers.** Batch, Anthropic fast mode, US-only inference
   (1.1x), and OpenAI flex/priority where the transcript records them.
 - [ ] **M16 More readers.** Gemini CLI, Copilot CLI and the OpenAI/Anthropic SDK

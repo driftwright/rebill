@@ -32,3 +32,93 @@ def test_build_orders_the_chain():
     assert Settings().empty and not s.empty
     assert s.describe()[-1] == "gpt-5"
     assert len(s.describe(include_model=False)) == 3
+
+
+POLICIES = """
+[base]
+cache_ttl = "5m"
+
+[scenario.sonnet]
+model = "claude-sonnet-4-6"
+only-model = "claude-opus-*"
+
+[scenario.tight]
+compact_at = "60k"
+cap_tool_output = 4000
+"""
+
+
+def test_policy_file_scenarios_start_from_base(tmp_path):
+    from rebill.scenarios import load_file
+
+    path = tmp_path / "p.toml"
+    path.write_text(POLICIES)
+    base, scenarios = load_file(str(path))
+    assert base == Settings(cache_ttl="5m")
+    assert [s.name for s in scenarios] == ["sonnet", "tight"]
+    assert scenarios[0].settings.only_model == "claude-opus-*"
+    assert scenarios[1].settings == Settings(
+        cache_ttl="5m", compact_at=60_000, cap_tool_output=4000
+    )
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        ("[extra]\nx = 1\n", "unknown table"),
+        ("[scenario.a]\nmodel = 'x'\nfoo = 1\n", "scenario 'a': unknown setting 'foo'"),
+        ("[scenario]\na = 1\n", "must be a table"),
+    ],
+)
+def test_policy_file_errors_name_the_problem(tmp_path, text, message):
+    from rebill.scenarios import load_file
+
+    path = tmp_path / "p.toml"
+    path.write_text(text)
+    with pytest.raises(ValueError, match=message):
+        load_file(str(path))
+
+
+def test_sweeps_cross_with_scenarios_or_base():
+    from rebill.scenarios import Scenario, expand, parse_sweep
+
+    sweep = [parse_sweep("compact-at=60k, 100k"), parse_sweep("cache_ttl=5m,1h")]
+    names = [s.name for s in expand(Settings(), [], sweep)]
+    assert names == [
+        "compact-at=60k cache_ttl=5m",
+        "compact-at=60k cache_ttl=1h",
+        "compact-at=100k cache_ttl=5m",
+        "compact-at=100k cache_ttl=1h",
+    ]
+    named = expand(Settings(), [Scenario("opus", Settings(model="claude-opus-4-5"))], sweep[:1])
+    assert [s.name for s in named] == ["opus compact-at=60k", "opus compact-at=100k"]
+    assert named[1].settings.model == "claude-opus-4-5"
+    assert expand(Settings(), [], []) == []
+    with pytest.raises(ValueError):
+        parse_sweep("compact-at")
+
+
+def test_cli_compare(fixtures, tmp_path, capsys):
+    import json
+
+    from rebill.cli import main
+
+    path = tmp_path / "p.toml"
+    path.write_text(POLICIES)
+    argv = ["compare", str(fixtures), "--policies", str(path), "--sweep", "cache_ttl=5m,1h"]
+    assert main([*argv, "--json"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    names = [s["name"] for s in doc["scenarios"]]
+    assert names == [
+        "sonnet cache_ttl=5m",
+        "sonnet cache_ttl=1h",
+        "tight cache_ttl=5m",
+        "tight cache_ttl=1h",
+    ]
+    assert doc["scenarios"][0]["settings"]["model"] == "claude-sonnet-4-6"
+    assert main(argv) == 0
+    out = capsys.readouterr().out
+    assert out.splitlines()[2].startswith("recorded") and "cheapest" in out
+    assert main(["compare", str(fixtures)]) == 2
+    assert "Nothing to compare" in capsys.readouterr().err
+    assert main(["compare", str(fixtures), "--sweep", "model=made-up"]) == 2
