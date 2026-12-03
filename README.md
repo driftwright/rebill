@@ -13,7 +13,8 @@ table.
 Status: early development. Billing, model swaps, cache-lifetime replays,
 tool-output caps, compaction replays and side-by-side comparisons work today for
 Claude Code, Codex CLI, OpenCode and Gemini CLI, with session totals from GitHub
-Copilot CLI. See [ROADMAP.md](ROADMAP.md).
+Copilot CLI, and for your own Anthropic, OpenAI and Google SDK calls once you log
+them. See [ROADMAP.md](ROADMAP.md).
 
 Example output in this README uses illustrative numbers.
 
@@ -280,6 +281,48 @@ $ rebill bill --prices my-prices.json
 
 A bucket that never appears in the recorded requests is left out of the inferred
 price rather than set to zero.
+
+## Log your own SDK calls
+
+Scripts and apps that call the Anthropic, OpenAI or Google GenAI SDKs leave no
+transcript, so `rebill` ships a small opt-in recorder. Wrap a client and every
+`create`, `parse` or `generate_content` result appends one JSON line with the
+model, the response id, the service tier and the provider's raw `usage`:
+
+```python
+import anthropic
+from rebill.record import recording
+
+client = recording(anthropic.Anthropic(), session="nightly-triage")
+client.messages.create(model="claude-opus-5-5", max_tokens=1024, messages=[...])
+```
+
+Or record one response: `rebill.record.record(response, session="...")`. Lines go
+to `$REBILL_LOG` if set, else `~/.rebill/requests/<date>.jsonl`, and `rebill bill`
+reads them along with the agents' transcripts. Prompts and outputs are never
+written, and the SDKs are not dependencies. Streaming calls are not recorded yet;
+record the final message yourself (`record(stream.get_final_message())`).
+Pass `thread="..."` for a subagent so it bills as a sidechain.
+
+## Known assumptions
+
+Some transcripts leave out a detail the bill depends on. Where they do, `rebill`
+assumes the following. Each is checked against the agent's source, not yet
+against logs from many users; a transcript that shows otherwise is a bug report
+we want.
+
+- **Codex cache writes are 30-minute writes.** The rollout records how many
+  tokens were written to the cache but not the lifetime requested; 30 minutes is
+  OpenAI's default.
+- **Copilot CLI cache writes are 5-minute writes.** Its shutdown totals count
+  cache writes without saying which lifetime; 5 minutes is the common default.
+- **The last Copilot CLI shutdown covers the whole session.** A resumed session
+  writes another `session.shutdown`; its per-model totals are read as cumulative,
+  so only the last one counts.
+- **Gemini's output count leaves thinking tokens out.** Thinking tokens are added
+  to output unless the recorded total shows they were already in it.
+- **SDK logs say which provider.** When a line has no `provider`, it's guessed
+  from the shape of `usage`.
 
 ## How this differs from usage trackers
 
