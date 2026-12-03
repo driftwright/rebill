@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from rebill.model import Session, Turn, Usage
 from rebill.pricing import Cost, PriceBook
 
-GROUPS = ("session", "model", "day", "agent", "total")
+GROUPS = ("session", "model", "day", "agent", "mode", "total")
 
 
 @dataclass
@@ -85,6 +85,8 @@ def _key_fn(group: str) -> Callable[[Session, Turn], str]:
         return lambda s, t: t.timestamp.date().isoformat() if t.timestamp else "unknown"
     if group == "agent":
         return lambda s, t: s.agent
+    if group == "mode":
+        return lambda s, t: f"{t.mode} ({t.geo})" if t.geo else t.mode
     if group == "total":
         return lambda s, t: "total"
     raise ValueError(f"unknown group {group!r}; expected one of {', '.join(GROUPS)}")

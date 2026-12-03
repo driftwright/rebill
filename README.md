@@ -156,6 +156,30 @@ compacting earlier than the agent did can be replayed (compactions it really did
 are kept), and the re-reads an agent makes after losing detail to a summary are
 not modelled.
 
+## Price fast mode, batch and US-only inference
+
+Requests are billed in the mode they were served in, when the transcript says:
+Claude Code records `speed` (`/fast`), `service_tier` and `inference_geo` with
+every response, and Codex records its service tier (`priority` in fast mode, or
+`flex`) whenever the thread's settings change. OpenCode records neither.
+
+```console
+$ rebill bill --by mode
+mode      reqs  input  cache rd  cache wr  output   cost
+--------  ----  -----  --------  --------  ------  -----
+fast         4    800    190.0k     20.0k    6.0k  $0.52
+standard     2    400    125.0k     10.0k    3.0k  $0.14
+$ rebill whatif --mode standard
+total  reqs  recorded  what-if  change       %
+-----  ----  --------  -------  ------  ------
+total     6     $0.66    $0.40  -$0.26  -39.6%
+```
+
+`--mode` (`standard`, `batch`, `flex`, `fast`, `ultrafast`) and `--geo` (`us`, or
+`global` for default routing) bill every request that way with the same tokens;
+both work as `compare` settings too (`--sweep mode=standard,fast`). The Codex tier
+is the one Codex asked for; the rollout doesn't say which one OpenAI served.
+
 ## Compare several setups at once
 
 `rebill compare` bills the recorded sessions once and then each scenario, one
@@ -192,10 +216,10 @@ $ rebill compare --policies setups.toml --sweep summary-tokens=2k,8k
 ```
 
 Settings are the `whatif` options (`model`, `only_model`, `scope`, `token_scale`,
-`cache_ttl`, `cap_tool_output`, `compact_at`, `summary_tokens`); dashes and
+`cache_ttl`, `cap_tool_output`, `compact_at`, `summary_tokens`, `mode`, `geo`); dashes and
 underscores both work. Repeated `--sweep` flags are crossed with each other and
 with every scenario in the file. Within a scenario the policies always apply in
-the same order: tool-output cap, compaction, cache lifetime, model.
+the same order: tool-output cap, compaction, cache lifetime, model, mode and geo.
 
 ## How it counts
 

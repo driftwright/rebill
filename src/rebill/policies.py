@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
-from rebill.model import Session, Turn, Usage
+from rebill.model import MODES, Session, Turn, Usage
 from rebill.pricing import normalize_model
 
 SCOPES = ("all", "main", "subagents")
@@ -78,6 +78,32 @@ class SwapModel:
             usage=scale_usage(turn.usage, self.token_scale),
             recorded_cost=None,
         )
+
+
+@dataclass(frozen=True)
+class ServeAs:
+    """Bill requests as if served in another ``mode`` and/or ``geo``, same tokens.
+
+    ``mode="standard"`` asks what fast mode cost; ``geo="global"`` what US-only
+    inference cost. ``None`` leaves that part as recorded.
+
+    Held fixed: the cache hits as recorded. Anthropic's cache is keyed by speed,
+    so switching only some requests of a thread would also have broken its cache.
+    """
+
+    mode: str | None = None
+    geo: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.mode is not None and self.mode not in MODES:
+            raise ValueError(f"mode must be one of {', '.join(MODES)}")
+
+    def __call__(self, session: Session, turn: Turn) -> Turn:
+        mode = turn.mode if self.mode is None else self.mode
+        geo = turn.geo if self.geo is None else (None if self.geo == "global" else self.geo)
+        if (mode, geo) == (turn.mode, turn.geo):
+            return turn
+        return replace(turn, mode=mode, geo=geo, recorded_cost=None)
 
 
 @dataclass

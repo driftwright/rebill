@@ -12,7 +12,7 @@ from rebill import __version__
 from rebill.bill import GROUPS, Comparison, Line, bill, compare
 from rebill.calibrate import check, price_table
 from rebill.importers import AGENTS, Loaded, load_any
-from rebill.model import Session
+from rebill.model import MODES, Session
 from rebill.policies import SCOPES
 from rebill.pricing import PriceBook
 from rebill.scenarios import Scenario, Settings, build, expand, load_file, parse_sweep, parse_tokens
@@ -200,6 +200,8 @@ def _settings_from_args(args: argparse.Namespace) -> Settings:
         cap_tool_output=args.cap_tool_output,
         compact_at=args.compact_at,
         summary_tokens=args.summary_tokens,
+        mode=args.mode,
+        geo=args.geo,
     )
 
 
@@ -212,7 +214,8 @@ def cmd_whatif(args: argparse.Namespace) -> int:
         return 2
     if settings.empty:
         print(
-            "Give at least one of --model, --cache-ttl, --cap-tool-output or --compact-at.",
+            "Give at least one of --model, --cache-ttl, --cap-tool-output, --compact-at,"
+            " --mode or --geo.",
             file=sys.stderr,
         )
         return 2
@@ -221,9 +224,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
         return 2
     built = build(settings)
     policy, swap, compact = built.policy, built.swap, built.compact
-    described = [
-        p for p in settings.describe() if not settings.model or p != settings.describe()[-1]
-    ]
+    described = settings.describe(include_model=False)
     agents = tuple(args.agent) if args.agent else AGENTS
     loaded = load_any(args.paths or None, agents=agents)
     sessions = _filter(loaded.sessions, args.since)
@@ -244,6 +245,8 @@ def cmd_whatif(args: argparse.Namespace) -> int:
                 "cap_tool_output": args.cap_tool_output,
                 "compact_at": args.compact_at,
                 "summary_tokens": args.summary_tokens if args.compact_at else None,
+                "mode": settings.mode,
+                "geo": settings.geo,
             },
             "compactions": compact.compactions if compact else 0,
             "changed_requests": changed,
@@ -281,6 +284,8 @@ def cmd_whatif(args: argparse.Namespace) -> int:
             f" of {args.summary_tokens:,} output tokens."
         )
         held.append("no re-reads after a compaction; compactions the agent did are kept")
+    if settings.mode:
+        held.append("no cache misses from switching speed mid-thread")
     print(f"Held fixed: {', '.join(held)}.")
     if total.baseline.unpriced_turns or total.scenario.unpriced_turns:
         print("* includes requests with no price, left out of that column.")
@@ -553,6 +558,10 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="TOKENS",
         help="size of each compaction summary (default 4k)",
     )
+    w.add_argument(
+        "--mode", choices=MODES, help="bill every request in this mode (e.g. standard, fast)"
+    )
+    w.add_argument("--geo", help="bill every request as run here (us, or global for default)")
     w.add_argument("--only-model", metavar="GLOB", help="only swap requests whose model matches")
     w.add_argument("--scope", choices=SCOPES, default="all", help="main thread, subagents or all")
     w.add_argument(

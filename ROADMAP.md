@@ -42,11 +42,13 @@ CLI usable at every step. Order is the current plan, not a promise.
 - [x] **M14 Policy files and sweeps.** `rebill compare --policies FILE.toml
   --sweep KEY=V1,V2`: `[base]` plus `[scenario.NAME]` tables, sweeps crossed with
   each other and with the scenarios, one row per scenario.
+- [x] **M15 Pricing modifiers.** Batch, flex, fast and ultrafast modes and
+  Anthropic's US-only inference (1.1x), read from Claude Code's `usage` (`speed`,
+  `service_tier`, `inference_geo`) and Codex's `thread_settings_applied` tier;
+  `bill --by mode`, `whatif --mode/--geo`.
 
 ## Next
 
-- [ ] **M15 Pricing modifiers.** Batch, Anthropic fast mode, US-only inference
-  (1.1x), and OpenAI flex/priority where the transcript records them.
 - [ ] **M16 More readers.** Gemini CLI, Copilot CLI and the OpenAI/Anthropic SDK
   request logs, each with fixtures from real (redacted) files.
 - [ ] **M17 Uncertainty.** Every what-if reports what it held fixed and a range when

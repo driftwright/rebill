@@ -2,7 +2,8 @@
 
 The order matters and is the same everywhere: cap tool output (it changes how
 fast a thread grows), then compact (it changes what each request carries), then
-re-time the cache, then swap the model (pricing only).
+re-time the cache, then swap the model, then the serving mode and geo (both
+pricing only).
 """
 
 from __future__ import annotations
@@ -11,7 +12,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields, replace
 from typing import Any
 
-from rebill.policies import SCOPES, CacheTTL, Chain, CompactAt, SwapModel, ToolOutputCap
+from rebill.model import MODES
+from rebill.policies import (
+    SCOPES,
+    CacheTTL,
+    Chain,
+    CompactAt,
+    ServeAs,
+    SwapModel,
+    ToolOutputCap,
+)
 from rebill.timeline import TTL_SECONDS
 
 
@@ -45,8 +55,14 @@ class Settings:
     cap_tool_output: int | None = None
     compact_at: int | None = None
     summary_tokens: int = 4_000
+    mode: str | None = None
+    geo: str | None = None
 
     def __post_init__(self) -> None:
+        if self.mode is not None and self.mode not in MODES:
+            raise ValueError(f"mode must be one of {', '.join(MODES)}")
+        if self.geo is not None:
+            object.__setattr__(self, "geo", self.geo.strip().lower())
         if self.scope not in SCOPES:
             raise ValueError(f"scope must be one of {', '.join(SCOPES)}")
         if self.cache_ttl is not None and self.cache_ttl not in TTL_SECONDS:
@@ -59,7 +75,14 @@ class Settings:
     @property
     def empty(self) -> bool:
         return not any(
-            (self.model, self.cache_ttl, self.cap_tool_output is not None, self.compact_at)
+            (
+                self.model,
+                self.cache_ttl,
+                self.cap_tool_output is not None,
+                self.compact_at,
+                self.mode,
+                self.geo,
+            )
         )
 
     @classmethod
@@ -96,6 +119,10 @@ class Settings:
             where = "" if self.scope == "all" else f" ({self.scope})"
             only = f" for {self.only_model}" if self.only_model else ""
             parts.append(f"{self.model}{only}{where}{scale}")
+        if self.mode:
+            parts.append(f"{self.mode} mode")
+        if self.geo:
+            parts.append("global routing" if self.geo == "global" else f"{self.geo} inference")
         return parts
 
 
@@ -126,6 +153,8 @@ def build(settings: Settings) -> Built:
             token_scale=settings.token_scale,
         )
         steps.append(built.swap)
+    if settings.mode or settings.geo:
+        steps.append(ServeAs(settings.mode, settings.geo))
     built.policy = Chain(tuple(steps))
     return built
 
