@@ -13,10 +13,15 @@ rules as the agent readers::
     client = recording(anthropic.Anthropic(), session="nightly-triage")
     client.messages.create(...)  # recorded after it returns
 
-``recording`` wraps a client and records whatever ``create``/``parse``/
-``generate_content`` return when it has usage; for streams, call ``record`` on
-the final message (``stream.get_final_message()``, the ``response.completed``
-event's response). Nothing but token counts, ids, model and tier is written:
+``recording`` wraps a client, sync or async, and records whatever ``create``/
+``parse``/``generate_content`` return when it has usage. Streams
+(``stream=True``, ``generate_content_stream``) are passed through untouched and
+recorded once, when they end or are closed: Anthropic's usage from
+``message_start`` plus the last ``message_delta``, OpenAI's from
+``response.completed`` (or the final Chat Completions chunk, which only carries
+usage with ``stream_options={"include_usage": True}``), Google's from the last
+chunk. The SDKs' ``.stream()`` helpers aren't wrapped; record their
+``get_final_message()``. Nothing but token counts, ids, model and tier is written:
 no prompts, no outputs. The log goes to ``path``, else ``$REBILL_LOG``, else
 ``~/.rebill/requests/<YYYY-MM-DD>.jsonl``. The SDKs are not dependencies.
 
@@ -29,6 +34,7 @@ Each line looks like::
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 from collections.abc import Mapping
@@ -37,7 +43,9 @@ from pathlib import Path
 from typing import Any
 
 FORMAT = 1
-_RECORDED = ("create", "parse", "generate_content")
+_RECORDED = ("create", "parse", "generate_content", "generate_content_stream")
+_STREAMING = ("generate_content_stream",)
+_FINAL_EVENTS = ("response.completed", "response.incomplete", "response.failed")
 
 
 def default_dir() -> Path:
@@ -119,6 +127,15 @@ def _target(path: str | Path | None) -> Path:
     return default_dir() / f"{datetime.now().date().isoformat()}.jsonl"
 
 
+def _write(line: dict[str, Any] | None, path: str | Path | None) -> None:
+    if line is None:
+        return
+    target = _target(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(line, separators=(",", ":")) + "\n")
+
+
 def record(
     response: Any,
     path: str | Path | None = None,
@@ -127,13 +144,110 @@ def record(
     provider: str | None = None,
 ) -> Any:
     """Append ``response``'s usage to the request log; returns ``response`` unchanged."""
-    line = entry(response, session, thread, provider)
-    if line is not None:
-        target = _target(path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(line, separators=(",", ":")) + "\n")
+    _write(entry(response, session, thread, provider), path)
     return response
+
+
+class StreamUsage:
+    """Collects one request's usage from the events or chunks of a streamed response."""
+
+    def __init__(self, session: str | None = None, thread: str = "main", provider=None) -> None:
+        self._options = {"session": session, "thread": thread, "provider": provider}
+        self.line: dict[str, Any] | None = None
+
+    def feed(self, item: Any) -> None:
+        kind = _get(item, "type")
+        if kind == "message_start":  # Anthropic: input and cache counts up front
+            self.line = entry(_get(item, "message"), **self._options)
+        elif kind == "message_delta":  # Anthropic: running output (and late cache) counts
+            delta = _plain(_get(item, "usage"))
+            if self.line is not None and isinstance(delta, dict):
+                self.line["usage"].update(delta)
+        elif kind in _FINAL_EVENTS:  # OpenAI Responses: the whole response at the end
+            self.line = entry(_get(item, "response"), **self._options) or self.line
+        elif kind is None:  # Chat Completions or Google chunks: the last with usage wins
+            self.line = entry(item, **self._options) or self.line
+
+
+class _Stream:
+    """A sync or async stream passed through as is, recorded once when it ends or closes."""
+
+    def __init__(self, inner: Any, options: dict[str, Any]) -> None:
+        self._inner = inner
+        self._path = options["path"]
+        self._usage = StreamUsage(options["session"], options["thread"], options["provider"])
+        self._done = False
+
+    def _finish(self) -> None:
+        if not self._done:
+            self._done = True
+            _write(self._usage.line, self._path)
+
+    def __iter__(self):
+        try:
+            for item in self._inner:
+                self._usage.feed(item)
+                yield item
+        finally:
+            self._finish()
+
+    async def _aiter(self):
+        try:
+            async for item in self._inner:
+                self._usage.feed(item)
+                yield item
+        finally:
+            self._finish()
+
+    def __aiter__(self):
+        return self._aiter()
+
+    def __enter__(self):
+        if hasattr(self._inner, "__enter__"):
+            self._inner.__enter__()
+        return self
+
+    def __exit__(self, *exc: Any) -> Any:
+        try:
+            return self._inner.__exit__(*exc) if hasattr(self._inner, "__exit__") else None
+        finally:
+            self._finish()
+
+    async def __aenter__(self):
+        if hasattr(self._inner, "__aenter__"):
+            await self._inner.__aenter__()
+        return self
+
+    async def __aexit__(self, *exc: Any) -> Any:
+        try:
+            if hasattr(self._inner, "__aexit__"):
+                return await self._inner.__aexit__(*exc)
+            return None
+        finally:
+            self._finish()
+
+    def close(self) -> Any:
+        try:
+            closer = getattr(self._inner, "close", None)
+            return closer() if callable(closer) else None
+        finally:
+            self._finish()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def _handle(result: Any, streaming: bool, options: dict[str, Any]) -> Any:
+    if streaming:
+        return _Stream(result, options)
+    _write(
+        entry(result, options["session"], options["thread"], options["provider"]), options["path"]
+    )
+    return result
+
+
+async def _awaited(pending: Any, streaming: bool, options: dict[str, Any]) -> Any:
+    return _handle(await pending, streaming, options)
 
 
 class _Recording:
@@ -144,9 +258,14 @@ class _Recording:
     def __getattr__(self, name: str) -> Any:
         value = getattr(self._inner, name)
         if name in _RECORDED and callable(value):
+            streaming = name in _STREAMING
 
             def call(*args: Any, **kwargs: Any) -> Any:
-                return record(value(*args, **kwargs), **self._options)
+                is_stream = streaming or kwargs.get("stream") is True
+                result = value(*args, **kwargs)
+                if inspect.isawaitable(result):  # an async client: record once it resolves
+                    return _awaited(result, is_stream, self._options)
+                return _handle(result, is_stream, self._options)
 
             return call
         if callable(value) or isinstance(value, (str, int, float, bool, bytes)) or value is None:
