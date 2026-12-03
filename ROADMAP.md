@@ -63,11 +63,13 @@ CLI usable at every step. Order is the current plan, not a promise.
 - [x] **SDK streams.** The recorder logs `stream=True` and
   `generate_content_stream` calls, sync or async, once each, from the usage the
   stream reports.
+- [x] **M19 Price table checks.** `scripts/check_prices.py` reads the Anthropic,
+  OpenAI and Google pricing pages (their Markdown versions), lists every price
+  that differs from the table with its source, and `--apply` writes the changes
+  for review. A weekly workflow runs it.
 
 ## Next
 
-- [ ] **M19 Price table updates.** A script that diffs the bundled table against the
-  providers' published prices, so updates are reviewed changes with sources.
 - [ ] **M20 CI gate.** Compare two transcript sets (before/after a config change) and
   fail when cost per session rose past a threshold.
 - [ ] **M21 Release.** Versioned PyPI release with a stable JSON schema.

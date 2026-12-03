@@ -305,6 +305,14 @@ public.
 
 `rebill prices [MODEL]` prints the table in use.
 
+The bundled table is checked against the providers' published pricing pages by
+`scripts/check_prices.py`, weekly in CI and by hand before a release. It reads
+the Markdown version of each page, compares standard, long-context, fast and
+ultrafast prices and the batch and flex multipliers model by model, and prints
+what differs with the page it came from. `--apply` writes the differing prices
+into the table, so an update is an ordinary diff to review; new models and
+announced future prices are listed for a person to decide on.
+
 ## Check prices against what the agent recorded
 
 OpenCode (and older Claude Code) store a dollar cost per request. `rebill check`
