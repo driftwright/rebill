@@ -1,0 +1,121 @@
+"""Codex CLI rollout logs (``~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl``).
+
+Codex records usage in ``event_msg`` lines of type ``token_count``. Each carries
+the running ``total_token_usage`` and, when known, the ``last_token_usage`` of the
+request that just finished. The same event is often written more than once with
+an unchanged total, so a frame is only counted when the running total moved.
+
+OpenAI's ``input_tokens`` already includes ``cached_input_tokens``; we split it so
+uncached input and cache reads stay disjoint. Whether ``output_tokens`` includes
+``reasoning_output_tokens`` is decided per frame from ``total_tokens``.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+from typing import Any
+
+from rebill.importers import Loaded
+from rebill.importers._common import as_int, iter_jsonl_files, parse_time, read_jsonl
+from rebill.model import Session, Turn, Usage
+
+AGENT = "codex"
+_FIELDS = ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens")
+
+
+def default_paths() -> list[Path]:
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    return [p for p in (home / "sessions", home / "archived_sessions") if p.is_dir()]
+
+
+def _counts(raw: Any) -> dict[str, int] | None:
+    if not isinstance(raw, Mapping):
+        return None
+    counts = {k: as_int(raw.get(k)) for k in (*_FIELDS, "total_tokens")}
+    return counts if any(counts.values()) else None
+
+
+def _usage(c: Mapping[str, int]) -> Usage:
+    cached = min(c["cached_input_tokens"], c["input_tokens"])
+    output, reasoning = c["output_tokens"], c["reasoning_output_tokens"]
+    if reasoning and c["total_tokens"] == c["input_tokens"] + output + reasoning:
+        output += reasoning  # this frame reported reasoning separately from output
+    return Usage(
+        input=c["input_tokens"] - cached,
+        cache_read=cached,
+        output=output,
+        reasoning=min(reasoning, output),
+    )
+
+
+def _delta(now: Mapping[str, int], before: Mapping[str, int] | None) -> dict[str, int]:
+    before = before or {}
+    return {k: max(now[k] - before.get(k, 0), 0) for k in now}
+
+
+def load_file(path: Path) -> Loaded:
+    result = Loaded(files=1)
+    session = Session(id=path.stem, agent=AGENT, sources=[str(path)])
+    model = "unknown"
+    provider = "openai"
+    previous_total: dict[str, int] | None = None
+
+    for _, rec in read_jsonl(path):
+        if rec is None:
+            result.malformed_lines += 1
+            continue
+        kind = rec.get("type")
+        payload = rec.get("payload") if isinstance(rec.get("payload"), dict) else {}
+        if kind == "session_meta" or (kind is None and "id" in rec and "instructions" in rec):
+            meta = payload or rec
+            session.id = str(meta.get("id") or session.id)
+            session.cwd = meta.get("cwd") or session.cwd
+            provider = meta.get("model_provider") or provider
+            model = meta.get("model") or model
+        elif kind == "turn_context":
+            model = payload.get("model") or model
+            session.cwd = session.cwd or payload.get("cwd")
+        elif kind == "event_msg" and payload.get("type") == "token_count":
+            info = payload.get("info")
+            if not isinstance(info, Mapping):
+                continue
+            total = _counts(info.get("total_token_usage"))
+            last = _counts(info.get("last_token_usage"))
+            if total is not None and total == previous_total:
+                result.duplicate_records += 1
+                continue
+            counts = (
+                last if last is not None else (_delta(total, previous_total) if total else None)
+            )
+            if total is not None:
+                previous_total = total
+            if counts is None:
+                continue
+            session.turns.append(
+                Turn(
+                    id=f"{session.id}:{len(session.turns) + 1}",
+                    model=model,
+                    usage=_usage(counts),
+                    timestamp=parse_time(rec.get("timestamp")),
+                    provider=provider,
+                )
+            )
+    if session.turns:
+        # Turn ids were minted before session_meta may have renamed the session.
+        session.turns = [
+            Turn(f"{session.id}:{i}", t.model, t.usage, t.timestamp, t.provider)
+            for i, t in enumerate(session.turns, 1)
+        ]
+        result.sessions.append(session)
+    return result
+
+
+def load(paths: Iterable[str | Path] | None = None) -> Loaded:
+    """Read Codex rollouts from files or directories (default: ``$CODEX_HOME/sessions``)."""
+    result = Loaded()
+    for path in iter_jsonl_files(default_paths() if paths is None else paths):
+        result.extend(load_file(path))
+    result.sessions.sort(key=lambda s: (s.started is None, s.started or 0, s.id))
+    return result
