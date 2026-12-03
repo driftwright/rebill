@@ -92,7 +92,7 @@ class CacheTTL:
     """
 
     ttl: str
-    _plans: dict[str, dict[str, Turn]] = field(default_factory=dict, repr=False)
+    _plans: dict = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         from rebill.timeline import TTL_SECONDS
@@ -129,19 +129,121 @@ class CacheTTL:
         return plan
 
     def __call__(self, session: Session, turn: Turn) -> Turn:
-        key = f"{session.agent}:{session.id}"
-        if key not in self._plans:
-            self._plans[key] = self._plan(session)
-        return self._plans[key].get(turn.id, turn)
+        return _planned(self._plans, session, self._plan).get(turn.id, turn)
 
 
-@dataclass(frozen=True)
+@dataclass
 class Chain:
-    """Apply several policies in order (for example a cache lifetime, then a model)."""
+    """Apply several policies in order (for example a cache lifetime, then a model).
+
+    Each policy sees the session as the previous ones left it, so a policy that
+    looks at a whole thread (cache timing, carried tool output) plans from the
+    already-rewritten requests.
+    """
 
     policies: tuple
+    _sessions: dict = field(default_factory=dict, repr=False)
+
+    def _rewrite(self, session: Session) -> dict[str, Turn]:
+        current = session
+        for policy in self.policies:
+            current = Session(
+                id=current.id,
+                agent=current.agent,
+                turns=[policy(current, t) for t in current.turns],
+                cwd=current.cwd,
+                sources=current.sources,
+            )
+        return {t.id: t for t in current.turns}
 
     def __call__(self, session: Session, turn: Turn) -> Turn:
-        for policy in self.policies:
-            turn = policy(session, turn)
-        return turn
+        return _planned(self._sessions, session, self._rewrite).get(turn.id, turn)
+
+
+def _planned(cache: dict, session: Session, build) -> dict[str, Turn]:
+    """Per-session memo keyed by object identity; the session is kept alive with its plan."""
+    entry = cache.get(id(session))
+    if entry is None or entry[0] is not session:
+        entry = cache[id(session)] = (session, build(session))
+    return entry[1]
+
+
+def _take(amount: int, buckets: list[int], order: tuple[int, ...]) -> int:
+    """Remove up to ``amount`` tokens from ``buckets`` in ``order``; return what's left."""
+    for i in order:
+        cut = min(amount, buckets[i])
+        buckets[i] -= cut
+        amount -= cut
+    return amount
+
+
+@dataclass
+class ToolOutputCap:
+    """Replay each thread as if every tool result had been cut to ``cap`` tokens.
+
+    A tool result enters the prompt as new (uncached) tokens in the request right
+    after it, then rides along in every later request of the thread, usually as a
+    cache read. Capping it removes the excess from that first request's new
+    tokens and from every later request's cached prefix, until the thread is
+    compacted (a rebuild whose prompt is much smaller than the one before).
+
+    Held fixed: the requests themselves. A truncated result might have made the
+    agent call another tool or read the file again; that cost is not modelled.
+    Sizes are estimated from the transcript text, so treat the saving as
+    approximate.
+    """
+
+    cap: int
+    compaction_drop: float = 0.6
+    _plans: dict = field(default_factory=dict, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.cap < 0:
+            raise ValueError("cap must not be negative")
+
+    def _plan(self, session: Session) -> dict[str, Turn]:
+        from rebill.timeline import threads
+
+        plan: dict[str, Turn] = {}
+        for steps in threads(session).values():
+            carried = 0
+            for step in steps:
+                turn, u = step.turn, step.turn.usage
+                prev = step.previous
+                if prev is not None and u.prompt < prev.usage.prompt * self.compaction_drop:
+                    carried = 0  # compacted: earlier tool results are no longer in the prompt
+                fresh = sum(max(size - self.cap, 0) for size in turn.tool_results)
+                if not carried and not fresh:
+                    continue
+                writes = u.cache_write
+                buckets = [u.cache_read, writes, u.input]
+                # Old content sits in the cached prefix; new content in this request's tail.
+                left = _take(carried, buckets, (0, 1, 2))
+                left += _take(fresh, buckets, (1, 2, 0))
+                read, new_writes, inp = buckets
+                ttl = max(u.cache_writes, key=lambda k: u.cache_writes[k]) if writes else "5m"
+                usage = Usage(
+                    input=inp,
+                    output=u.output,
+                    cache_read=read,
+                    cache_writes=_rescale(u.cache_writes, new_writes, ttl),
+                    reasoning=u.reasoning,
+                )
+                carried += fresh - left
+                if usage != u:
+                    plan[turn.id] = replace(turn, usage=usage, recorded_cost=None)
+        return plan
+
+    def __call__(self, session: Session, turn: Turn) -> Turn:
+        return _planned(self._plans, session, self._plan).get(turn.id, turn)
+
+
+def _rescale(writes, total: int, default_ttl: str) -> dict[str, int]:
+    """Shrink per-lifetime writes proportionally so they sum to ``total``."""
+    current = sum(writes.values())
+    if not current:
+        return {default_ttl: total} if total else {}
+    out = {k: v * total // current for k, v in writes.items()}
+    biggest = max(out, key=lambda k: writes[k])
+    out[biggest] += total - sum(out.values())
+    return out
