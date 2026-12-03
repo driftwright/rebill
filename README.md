@@ -267,6 +267,40 @@ Session start times are in UTC. Session ids and working directories appear as
 written in the transcripts, so check a report before posting it somewhere
 public.
 
+## Fail CI when sessions got more expensive
+
+```console
+$ rebill gate runs/before runs/after --max-increase 10
+        sessions  requests    cost  mean per session
+before        12       341   $4.18             $0.35
+after         12       366   $5.07             $0.42
+
+Change in mean cost per session: +21.3% (90% interval +6.0% to +38.2%); limit +10%.
+
+FAIL: cost per session rose past +10%.
+```
+
+Run the same tasks before and after a change (a new system prompt, another
+model, a different tool setup), keep both sets of transcripts, and `rebill gate`
+prices them with the same table and compares cost per session. It exits 1 when
+the increase passes `--max-increase` (in percent, default 10) and 0 otherwise.
+
+- Session costs are skewed and CI samples are small, so the gate also prints a
+  90% bootstrap interval for the change, with a fixed seed so reruns agree.
+  `--confident` fails only when the low end of the interval passes the limit.
+- `--metric median` ignores one runaway session; `--per request` compares cost
+  per request instead of per session.
+- It exits 2 (can't judge) when a set is empty, has fewer than `--min-sessions`
+  (default 3), or has requests on a model with no price, which would otherwise
+  count as free and make a switch to an unknown model look cheaper.
+  `--allow-unpriced` overrides that last check.
+- `--format markdown` writes a table for a job summary; `--json` for scripts.
+
+```yaml
+- run: pip install git+https://github.com/driftwright/rebill
+- run: rebill gate baseline/ runs/ --confident --format markdown >> "$GITHUB_STEP_SUMMARY"
+```
+
 ## How it counts
 
 - **One request, one bill.** Claude Code writes a JSONL line per content block

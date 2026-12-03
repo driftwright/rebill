@@ -67,9 +67,10 @@ CLI usable at every step. Order is the current plan, not a promise.
   OpenAI and Google pricing pages (their Markdown versions), lists every price
   that differs from the table with its source, and `--apply` writes the changes
   for review. A weekly workflow runs it.
+- [x] **M20 CI gate.** `rebill gate BEFORE AFTER` compares mean or median cost
+  per session (or request) between two transcript sets, with a bootstrap
+  interval, and exits 1 past `--max-increase`, 2 when it can't judge.
 
 ## Next
 
-- [ ] **M20 CI gate.** Compare two transcript sets (before/after a config change) and
-  fail when cost per session rose past a threshold.
 - [ ] **M21 Release.** Versioned PyPI release with a stable JSON schema.
