@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rebill"
+version = "0.1.0.dev0"
+description = "Re-bill coding-agent sessions: exact token cost from local transcripts, and what it would have cost under a different model or policy."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [{ name = "driftwright" }]
+keywords = ["llm", "cost", "tokens", "prompt-caching", "claude-code", "codex", "finops"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Libraries",
+    "Topic :: Utilities",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "ruff>=0.6"]
+
+[project.scripts]
+rebill = "rebill.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/driftwright/rebill"
+Issues = "https://github.com/driftwright/rebill/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rebill"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
