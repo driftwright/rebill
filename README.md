@@ -342,8 +342,14 @@ client.messages.create(model="claude-opus-5-5", max_tokens=1024, messages=[...])
 Or record one response: `rebill.record.record(response, session="...")`. Lines go
 to `$REBILL_LOG` if set, else `~/.rebill/requests/<date>.jsonl`, and `rebill bill`
 reads them along with the agents' transcripts. Prompts and outputs are never
-written, and the SDKs are not dependencies. Streaming calls are not recorded yet;
-record the final message yourself (`record(stream.get_final_message())`).
+written, and the SDKs are not dependencies.
+
+Async clients and streams are recorded too. A `stream=True` call or
+`generate_content_stream` is handed back as is and logged once, when it ends or
+is closed, with the usage the stream reported up to then. OpenAI's Chat
+Completions streams only report usage when asked
+(`stream_options={"include_usage": True}`). The `.stream()` helpers aren't
+wrapped; record their final message (`record(stream.get_final_message())`).
 Pass `thread="..."` for a subagent so it bills as a sidechain.
 
 ## Known assumptions

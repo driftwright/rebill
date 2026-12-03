@@ -60,6 +60,9 @@ CLI usable at every step. Order is the current plan, not a promise.
 - [x] **M18 Reports.** `rebill report` writes Markdown or self-contained HTML:
   summary, top sessions, a `<details>` drill-down per session by model, and the
   what-if columns and ranges when given `whatif` options.
+- [x] **SDK streams.** The recorder logs `stream=True` and
+  `generate_content_stream` calls, sync or async, once each, from the usage the
+  stream reports.
 
 ## Next
 
