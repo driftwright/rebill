@@ -75,8 +75,10 @@ compressed and the plain form, uses the newest log format in each session
 directory, counts a retried attempt that reported usage as its own request (as
 dsh's own token meter does), and skips the history a forked session copied from
 its parent, which was already billed there. dsh can be switched to a SQLite
-session store; rebill doesn't read that. If a compressed log can't be decoded,
-it says so and suggests installing the `zstandard` package.
+session store; rebill doesn't read that. To decode compressed logs, rebill uses
+Python 3.14's built-in Zstandard support or the system's `libzstd`, which Linux
+and macOS usually have. On Windows, or if neither is there, rebill says which
+files it skipped; `pip install zstandard` fixes it.
 
 Check what dsh has written:
 
@@ -103,6 +105,7 @@ logged (usage only, no prompts or outputs):
 ```python
 from openai import OpenAI
 from rebill.record import recording
+
 client = recording(OpenAI(base_url="https://api.deepseek.com"), session="hackathon")
 ```
 

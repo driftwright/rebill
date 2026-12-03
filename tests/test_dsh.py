@@ -1,9 +1,14 @@
 from pathlib import Path
 
+import pytest
+
 from rebill import Usage
 from rebill.importers import detect, dsh, load_any
 
 ROOT = Path(__file__).parent / "dsh_fixtures" / "sessions"
+needs_zstd = pytest.mark.skipif(
+    not dsh.can_decode_zstd(), reason="no Zstandard decoder on this system (e.g. Windows)"
+)
 
 
 def _by_id(loaded):
@@ -13,6 +18,7 @@ def _by_id(loaded):
     return out
 
 
+@needs_zstd
 def test_reads_plain_and_zstd_session_logs(fixtures):
     loaded = dsh.load([ROOT / "--work--"])
     assert loaded.files == 2
@@ -65,11 +71,13 @@ def test_older_generation_next_to_newer_is_ignored(tmp_path):
     assert sum(len(s.turns) for s in loaded.sessions) == 3
 
 
+@needs_zstd
 def test_dsh_logs_are_detected(tmp_path):
     assert detect(ROOT / "--w--" / "retry" / "session.v4.jsonl") == "dsh"
     assert dsh.is_session_log(ROOT / "--work--" / "compressed" / "session.v4.jsonl.zstd")
 
 
+@needs_zstd
 def test_torn_zstd_tail_keeps_complete_records():
     path = ROOT / "--work--" / "compressed" / "session.v4.jsonl.zstd"
     data = path.read_bytes()
@@ -81,3 +89,16 @@ def test_torn_zstd_tail_keeps_complete_records():
 def test_default_root_follows_dsh_home(tmp_path, monkeypatch):
     monkeypatch.setenv("DSH_HOME", str(ROOT.parent))
     assert dsh.default_paths() == [ROOT]
+
+
+def test_compressed_log_without_decoder_is_reported(monkeypatch):
+    import rebill.importers._zstd as zstd
+
+    def unavailable():
+        raise zstd.ZstdUnavailable("no Zstandard decoder found")
+
+    monkeypatch.setattr(zstd, "decoder", unavailable)
+    monkeypatch.setattr(dsh, "decoder", unavailable)
+    loaded = load_any([ROOT / "--work--" / "compressed"])
+    assert loaded.sessions == []
+    assert any("Zstandard" in w for w in loaded.warnings)
