@@ -87,6 +87,9 @@ class Turn:
     ``thread`` names the conversation the request belongs to inside its session
     (``"main"`` or a subagent id); prompt caches are per thread, so cache timing
     is always measured between requests of the same thread.
+    ``tool_results`` holds the estimated token size of each tool result that
+    entered the conversation just before this request, when the transcript has
+    the content.
     """
 
     id: str
@@ -97,6 +100,7 @@ class Turn:
     sidechain: bool = False
     recorded_cost: float | None = None
     thread: str = "main"
+    tool_results: tuple[int, ...] = ()
 
 
 @dataclass

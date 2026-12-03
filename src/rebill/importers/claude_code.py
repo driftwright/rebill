@@ -16,11 +16,19 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from rebill.importers import Loaded
-from rebill.importers._common import as_int, iter_jsonl_files, parse_time, read_jsonl
+from rebill.importers._common import (
+    as_int,
+    estimate_tokens,
+    iter_jsonl_files,
+    parse_time,
+    read_jsonl,
+    text_of,
+)
 from rebill.model import Session, Turn, Usage
 
 AGENT = "claude-code"
@@ -51,6 +59,16 @@ def _usage(raw: dict[str, Any]) -> Usage:
     )
 
 
+def _tool_result_sizes(message: Any) -> list[int]:
+    if not isinstance(message, dict) or not isinstance(message.get("content"), list):
+        return []
+    return [
+        estimate_tokens(text_of(block.get("content")))
+        for block in message["content"]
+        if isinstance(block, dict) and block.get("type") == "tool_result"
+    ]
+
+
 def _merge(a: Usage, b: Usage) -> Usage:
     ttls = set(a.cache_writes) | set(b.cache_writes)
     return Usage(
@@ -68,12 +86,25 @@ def load(paths: Iterable[str | Path] | None = None) -> Loaded:
     result = Loaded(files=len(files))
     sessions: dict[str, Session] = {}
     turns: dict[str, dict[str, Turn]] = {}
+    # Tool results seen since the last request, per (session, thread).
+    pending: dict[tuple[str, str], list[int]] = {}
 
     for path in files:
         is_subagent_file = path.parent.name == "subagents" or path.name.startswith("agent-")
         for _, rec in read_jsonl(path):
             if rec is None:
                 result.malformed_lines += 1
+                continue
+            sidechain = bool(rec.get("isSidechain")) or is_subagent_file
+            thread = "main"
+            if sidechain:
+                agent_id = rec.get("agentId")
+                thread = f"agent-{agent_id}" if agent_id else path.stem
+            session_id = str(rec.get("sessionId") or path.stem)
+            if rec.get("type") == "user":
+                sizes = _tool_result_sizes(rec.get("message"))
+                if sizes:
+                    pending.setdefault((session_id, thread), []).extend(sizes)
                 continue
             if rec.get("type") != "assistant":
                 continue
@@ -83,7 +114,6 @@ def load(paths: Iterable[str | Path] | None = None) -> Loaded:
             model = msg.get("model") or "unknown"
             if model == SYNTHETIC_MODEL:
                 continue
-            session_id = str(rec.get("sessionId") or path.stem)
             key = str(msg.get("id") or rec.get("requestId") or rec.get("uuid") or "")
             if not key:
                 result.warnings.append(f"{path}: assistant record without an id; skipped")
@@ -99,11 +129,6 @@ def load(paths: Iterable[str | Path] | None = None) -> Loaded:
                 session.sources.append(str(path))
 
             cost = rec.get("costUSD")
-            sidechain = bool(rec.get("isSidechain")) or is_subagent_file
-            thread = "main"
-            if sidechain:
-                agent_id = rec.get("agentId")
-                thread = f"agent-{agent_id}" if agent_id else path.stem
             turn = Turn(
                 id=key,
                 model=model,
@@ -116,20 +141,18 @@ def load(paths: Iterable[str | Path] | None = None) -> Loaded:
             )
             seen = turns[session_id].get(key)
             if seen is None:
-                turns[session_id][key] = turn
+                results = pending.pop((session_id, thread), [])
+                turns[session_id][key] = replace(turn, tool_results=tuple(results))
                 continue
             result.duplicate_records += 1
-            turns[session_id][key] = Turn(
-                id=key,
-                model=seen.model,
+            turns[session_id][key] = replace(
+                seen,
                 usage=_merge(seen.usage, turn.usage),
                 timestamp=seen.timestamp or turn.timestamp,
-                provider=seen.provider,
                 sidechain=seen.sidechain or turn.sidechain,
                 recorded_cost=seen.recorded_cost
                 if seen.recorded_cost is not None
                 else turn.recorded_cost,
-                thread=seen.thread,
             )
 
     for session_id, session in sessions.items():

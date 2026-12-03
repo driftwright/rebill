@@ -56,3 +56,13 @@ def test_threads_separate_main_and_each_subagent(fixtures):
     loaded = claude_code.load([fixtures / "claude_code"])
     shop = next(s for s in loaded.sessions if s.id == "7f3c2a10")
     assert [t.thread for t in shop.turns] == ["main", "agent-b81e", "main"]
+
+
+def test_tool_results_are_attached_to_the_next_request_of_their_thread(fixtures):
+    loaded = claude_code.load([fixtures / "claude_code"])
+    shop = next(s for s in loaded.sessions if s.id == "7f3c2a10")
+    by_id = {t.id: t for t in shop.turns}
+    assert by_id["msg_01"].tool_results == ()
+    # 4000 characters and 402 characters, at four characters per token, rounded up.
+    assert by_id["msg_02"].tool_results == (1000, 101)
+    assert by_id["msg_s1"].tool_results == ()

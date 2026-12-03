@@ -46,3 +46,27 @@ def as_int(value: Any) -> int:
     if isinstance(value, (int, float)):
         return max(int(value), 0)
     return 0
+
+
+def estimate_tokens(text: str) -> int:
+    """Rough token count for text whose exact count the transcript doesn't give.
+
+    Four characters per token is the usual estimate for English and code with
+    BPE tokenizers; it is only used to size content, never to bill a request.
+    """
+    return -(-len(text) // 4)
+
+
+def text_of(content: Any) -> str:
+    """Concatenated text of a message content value (a string or a list of blocks)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and isinstance(block.get("text"), str):
+                parts.append(block["text"])
+        return "".join(parts)
+    return ""
