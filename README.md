@@ -24,7 +24,7 @@ Example output in this README uses illustrative numbers.
 pip install git+https://github.com/driftwright/rebill
 ```
 
-Python 3.10+, no runtime dependencies beyond `tomli` on Python 3.10. Nothing leaves your machine: `rebill`
+Not on PyPI yet. Python 3.10+, no runtime dependencies beyond `tomli` on Python 3.10. Nothing leaves your machine: `rebill`
 reads local files and makes no network calls.
 
 ## Bill what happened
@@ -441,6 +441,12 @@ sessions = load_any().sessions
 rows, total = compare(sessions, PriceBook.default(), SwapModel("claude-sonnet-4-6"), group="day")
 print(f"{total.change_pct:+.1f}%")
 ```
+
+## Scripting against the output
+
+Every command that takes `--json` prints a versioned document (`"format": 1`)
+whose fields are listed in [docs/json.md](docs/json.md) and pinned by tests;
+fields are only added within a format. Changes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

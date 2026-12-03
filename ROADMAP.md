@@ -74,3 +74,6 @@ CLI usable at every step. Order is the current plan, not a promise.
 ## Next
 
 - [ ] **M21 Release.** Versioned PyPI release with a stable JSON schema.
+  Prepared: single-sourced version, `py.typed`, a CI job that builds and
+  smoke-tests the wheel, `--json` format 1 documented in docs/json.md and pinned
+  by tests, CHANGELOG.md and RELEASING.md. Left: tagging and uploading.
