@@ -330,7 +330,10 @@ we want.
   cache writes without saying which lifetime; 5 minutes is the common default.
 - **The last Copilot CLI shutdown covers the whole session.** A resumed session
   writes another `session.shutdown`; its per-model totals are read as cumulative,
-  so only the last one counts.
+  so only the last one counts. Copilot CLI's changelog says usage survives a
+  resume, but at least one other tool reads each shutdown as covering only the
+  time since the last resume. If that's right, resumed sessions are undercounted
+  here; a resumed `events.jsonl` with its counts would settle it.
 - **Gemini's output count leaves thinking tokens out.** Thinking tokens are added
   to output unless the recorded total shows they were already in it.
 - **SDK logs say which provider.** When a line has no `provider`, it's guessed
