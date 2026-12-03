@@ -13,7 +13,7 @@ from rebill.bill import GROUPS, Comparison, Line, bill, compare
 from rebill.calibrate import check, price_table
 from rebill.importers import AGENTS, Loaded, load_any
 from rebill.model import Session
-from rebill.policies import SCOPES, CacheTTL, Chain, SwapModel, ToolOutputCap
+from rebill.policies import SCOPES, CacheTTL, Chain, CompactAt, SwapModel, ToolOutputCap
 from rebill.pricing import PriceBook
 from rebill.sizing import calibrate
 from rebill.timeline import KINDS, TTL_SECONDS, threads
@@ -33,6 +33,19 @@ def _tokens(n: int) -> str:
 
 def _money(x: float) -> str:
     return f"${x:,.2f}" if x >= 0.01 or x == 0 else f"${x:.4f}"
+
+
+def token_count(text: str) -> int:
+    """``150000``, ``150k`` or ``1.5m`` as a token count."""
+    raw = text.strip().lower().replace("_", "").replace(",", "")
+    scale = {"k": 1_000, "m": 1_000_000}.get(raw[-1:], 1)
+    try:
+        value = float(raw[:-1] if scale != 1 else raw) * scale
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a token count: {text!r}") from None
+    if value < 0:
+        raise argparse.ArgumentTypeError("token counts can't be negative")
+    return int(value)
 
 
 def _filter(sessions: list[Session], since: date | None) -> list[Session]:
@@ -183,8 +196,14 @@ def _compare_table(rows: list[Comparison], total: Comparison, group: str) -> str
 
 def cmd_whatif(args: argparse.Namespace) -> int:
     book = _book(args.prices)
-    if not args.model and not args.cache_ttl and args.cap_tool_output is None:
-        print("Give at least one of --model, --cache-ttl or --cap-tool-output.", file=sys.stderr)
+    if not any((args.model, args.cache_ttl, args.cap_tool_output is not None, args.compact_at)):
+        print(
+            "Give at least one of --model, --cache-ttl, --cap-tool-output or --compact-at.",
+            file=sys.stderr,
+        )
+        return 2
+    if args.compact_at and args.compact_at <= args.summary_tokens:
+        print("--compact-at must be larger than --summary-tokens.", file=sys.stderr)
         return 2
     if args.model and args.model not in book:
         print(f"No price for {args.model!r}; add it with --prices FILE.", file=sys.stderr)
@@ -194,6 +213,11 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     if args.cap_tool_output is not None:
         steps.append(ToolOutputCap(args.cap_tool_output))
         described.append(f"tool results capped at {args.cap_tool_output:,} tokens")
+    compact = None
+    if args.compact_at:
+        compact = CompactAt(args.compact_at, summary_tokens=args.summary_tokens)
+        steps.append(compact)
+        described.append(f"compaction at {args.compact_at:,} prompt tokens")
     if args.cache_ttl:
         steps.append(CacheTTL(args.cache_ttl))
         described.append(f"a {args.cache_ttl} prompt cache")
@@ -222,7 +246,10 @@ def cmd_whatif(args: argparse.Namespace) -> int:
                 "token_scale": args.token_scale,
                 "cache_ttl": args.cache_ttl,
                 "cap_tool_output": args.cap_tool_output,
+                "compact_at": args.compact_at,
+                "summary_tokens": args.summary_tokens if args.compact_at else None,
             },
+            "compactions": compact.compactions if compact else 0,
             "changed_requests": changed,
             "prices_as_of": book.as_of,
             "rows": [
@@ -246,12 +273,18 @@ def cmd_whatif(args: argparse.Namespace) -> int:
         " billed differently."
     )
     held = ["the same requests in the same order"]
-    if not args.cache_ttl:
+    if not args.cache_ttl and compact is None:
         held.append("the same cache hits")
     else:
         held.append("the same timing; only misses caused by cache expiry change")
     if args.cap_tool_output is not None:
         held.append("no extra requests to recover truncated output (sizes estimated)")
+    if compact is not None:
+        print(
+            f"Replayed {compact.compactions} compaction(s), each adding a summary request"
+            f" of {args.summary_tokens:,} output tokens."
+        )
+        held.append("no re-reads after a compaction; compactions the agent did are kept")
     print(f"Held fixed: {', '.join(held)}.")
     if total.baseline.unpriced_turns or total.scenario.unpriced_turns:
         print("* includes requests with no price, left out of that column.")
@@ -422,9 +455,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     w.add_argument(
         "--cap-tool-output",
-        type=int,
+        type=token_count,
         metavar="TOKENS",
-        help="cut every tool result to this many tokens (Claude Code transcripts)",
+        help="cut every tool result to this many tokens (e.g. 4k)",
+    )
+    w.add_argument(
+        "--compact-at",
+        type=token_count,
+        metavar="TOKENS",
+        help="compact a thread when its prompt would pass this size (e.g. 150k)",
+    )
+    w.add_argument(
+        "--summary-tokens",
+        type=token_count,
+        default=4_000,
+        metavar="TOKENS",
+        help="size of each compaction summary (default 4k)",
     )
     w.add_argument("--only-model", metavar="GLOB", help="only swap requests whose model matches")
     w.add_argument("--scope", choices=SCOPES, default="all", help="main thread, subagents or all")

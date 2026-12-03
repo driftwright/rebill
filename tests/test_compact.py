@@ -98,3 +98,52 @@ def test_cost_change_and_chain_with_cache_lifetime():
 def test_threshold_must_exceed_summary():
     with pytest.raises(ValueError):
         CompactAt(3_000)
+
+
+def test_token_count_parsing():
+    import argparse
+
+    from rebill.cli import token_count
+
+    assert token_count("150k") == 150_000
+    assert token_count("1.5M") == 1_500_000
+    assert token_count("2_000") == 2_000
+    with pytest.raises(argparse.ArgumentTypeError):
+        token_count("lots")
+    with pytest.raises(argparse.ArgumentTypeError):
+        token_count("-5k")
+
+
+def test_cli_compact_at(tmp_path, capsys):
+    import json
+
+    from rebill.cli import main
+
+    # A Claude Code thread that grows by 20k tokens per request.
+    lines, prev = [], 0
+    for i, p in enumerate([10_000, 30_000, 50_000, 70_000, 90_000]):
+        usage = {
+            "input_tokens": 10,
+            "cache_read_input_tokens": prev,
+            "cache_creation_input_tokens": p - prev - 10,
+            "output_tokens": 100,
+        }
+        lines.append(
+            {
+                "type": "assistant",
+                "sessionId": "grow",
+                "timestamp": f"2026-11-30T09:00:{10 * i:02d}Z",
+                "message": {"id": f"msg_{i}", "model": "claude-sonnet-4-6", "usage": usage},
+            }
+        )
+        prev = p
+    path = tmp_path / "grow.jsonl"
+    path.write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+    assert main(["whatif", str(path), "--compact-at", "60k", "--json"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["compactions"] == 1
+    assert doc["total"]["whatif"]["turns"] == 6
+    assert main(["whatif", str(path), "--compact-at", "60k"]) == 0
+    assert "Replayed 1 compaction(s)" in capsys.readouterr().out
+    assert main(["whatif", str(path), "--compact-at", "3k"]) == 2
+    assert "--summary-tokens" in capsys.readouterr().err

@@ -10,9 +10,9 @@ output. You answer that from your own history instead of a guess, and every
 number traces back to a request in a transcript and a dated line in a price
 table.
 
-Status: early development. Billing, model swaps, cache-lifetime replays and
-tool-output caps work today for Claude Code, Codex CLI and OpenCode; compaction
-policies are next. See [ROADMAP.md](ROADMAP.md).
+Status: early development. Billing, model swaps, cache-lifetime replays,
+tool-output caps and compaction replays work today for Claude Code, Codex CLI and
+OpenCode; policy files and sweeps are next. See [ROADMAP.md](ROADMAP.md).
 
 Example output in this README uses illustrative numbers.
 
@@ -126,6 +126,35 @@ size over a session's tool steps gives its correction factor (`rebill timeline`
 prints it). On one real OpenCode history of 350 sessions the factor was 1.18
 (quartiles 1.10 to 1.29). The replay doesn't add the requests an agent might make
 to recover truncated output, so read the saving as an upper bound.
+
+## Compact earlier
+
+```console
+$ rebill whatif --compact-at 60k
+total  reqs  recorded  what-if  change      %
+total  9417    $39.73   $38.14  -$1.58  -4.0%
+
+What-if: compaction at 60,000 prompt tokens. ...
+Replayed 85 compaction(s), each adding a summary request of 4,000 output tokens.
+```
+
+Every request in a long thread re-sends the whole history, mostly as cache
+reads, so a thread that runs to 300k tokens pays for that history on each
+turn. `--compact-at N` replays each thread with a compaction whenever its prompt
+would pass N tokens:
+
+- a summary request is added, which re-sends the history (from the cache when
+  it is still warm, uncached when it had expired) and writes a summary of
+  `--summary-tokens` (default 4k);
+- the request restarts from the thread's opening prompt (system prompt, tools,
+  first message) plus the summary plus what was new in it, written to the cache;
+- every later request carries the shorter history forward.
+
+Compacting too often costs more than it saves: on the history above a 20k
+threshold was 27% more expensive, 60k saved 4% and 100k saved 1.7%. Only
+compacting earlier than the agent did can be replayed (compactions it really did
+are kept), and the re-reads an agent makes after losing detail to a summary are
+not modelled.
 
 ## How it counts
 

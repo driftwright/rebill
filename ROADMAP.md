@@ -30,18 +30,18 @@ CLI usable at every step. Order is the current plan, not a promise.
   each one hit, idle rebuild, model switch, other rebuild, first or uncached.
 - [x] **M10 Cache lifetime policy.** `whatif --cache-ttl 5m|30m|1h|12h`, combinable with
   `--model`.
-- [x] **M12 Tool-output cap policy.** `whatif --cap-tool-output N` on Claude Code
-  transcripts: the excess leaves the first request's new tokens and every later
+- [x] **M12 Tool-output cap policy.** `whatif --cap-tool-output N`: the excess leaves the first request's new tokens and every later
   cached prefix until compaction. Policies chain on rewritten sessions.
 - [x] **M11 Tool-output sizing.** Tool results sized for Claude Code, Codex and
   OpenCode and attached to the request that carried them in; the chars/4 estimate
   is corrected per session from real prompt growth (`rebill.sizing`).
+- [x] **M13 Compaction policy.** `whatif --compact-at N [--summary-tokens N]` adds
+  the summary request, rebuilds the cache after it and carries the shorter
+  history forward; reports the number of compactions. Policies may now add
+  requests.
 
 ## Next
 
-- [ ] **M13 Compaction policy.** `whatif --compact-at N`: compact when the prompt
-  crosses N tokens. Charges the summary request and the rebuild after it, and
-  reports how many compactions and how much context they would have cut.
 - [ ] **M14 Policy files and sweeps.** Describe several policies in one TOML file
   and run them together; `--sweep compact-at=100k,150k,250k` prints one row per
   value.
