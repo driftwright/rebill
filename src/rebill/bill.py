@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 
 from rebill.model import Session, Turn, Usage
@@ -94,12 +94,13 @@ def bill(
     sessions: Iterable[Session],
     book: PriceBook,
     group: str = "session",
-    reprice: Callable[[Session, Turn], Turn] | None = None,
+    reprice: Callable[[Session, Turn], Turn | Sequence[Turn]] | None = None,
 ) -> tuple[list[Line], Line]:
     """Price every request and total it by ``group``.
 
     ``reprice`` lets a caller rewrite each request before it is priced (for
-    example to run it on a different model); the default bills what happened.
+    example to run it on a different model), or replace it with several requests
+    (a compaction adds a summary request); the default bills what happened.
     """
     key_of = _key_fn(group)
     lines: dict[str, Line] = {}
@@ -108,10 +109,11 @@ def bill(
         for recorded in session.turns:
             # Rows are keyed by what happened, so a re-priced request stays in its row.
             key = key_of(session, recorded)
-            turn = reprice(session, recorded) if reprice else recorded
-            cost = book.cost(turn.usage, turn.model, turn.timestamp)
-            lines.setdefault(key, Line(key)).add(turn, cost)
-            total.add(turn, cost)
+            out = reprice(session, recorded) if reprice else recorded
+            for turn in out if isinstance(out, (list, tuple)) else (out,):
+                cost = book.cost(turn.usage, turn.model, turn.timestamp)
+                lines.setdefault(key, Line(key)).add(turn, cost)
+                total.add(turn, cost)
     ordered = sorted(lines.values(), key=lambda line: (-line.cost.total, line.key))
     if group == "day":
         ordered.sort(key=lambda line: line.key)
@@ -137,7 +139,7 @@ class Comparison:
 def compare(
     sessions: Iterable[Session],
     book: PriceBook,
-    policy: Callable[[Session, Turn], Turn],
+    policy: Callable[[Session, Turn], Turn | Sequence[Turn]],
     group: str = "session",
 ) -> tuple[list[Comparison], Comparison]:
     """Bill the recorded sessions and the same sessions under ``policy``, side by side."""

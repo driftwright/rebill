@@ -89,3 +89,25 @@ def test_fixture_corpus_round_trip(fixtures):
     sessions = load_any([fixtures]).sessions
     _, total = compare(sessions, PriceBook.default(), SwapModel("claude-opus-4-5", match="nothing"))
     assert total.change == pytest.approx(0)
+
+
+def test_a_policy_may_add_requests_and_chain_keeps_them_with_their_origin():
+    from dataclasses import replace
+
+    from rebill.policies import Chain
+
+    def add_summary(session, turn):
+        if turn.id != "a":
+            return turn
+        extra = replace(turn, id="a#summary", usage=Usage(input=1_000_000))
+        return [extra, turn]
+
+    s = _session()
+    rows, total = compare([s], PriceBook.default(), add_summary, group="session")
+    assert total.scenario.turns == 3 and total.baseline.turns == 2
+    assert total.change == pytest.approx(5.0)  # one million Opus 4.5 input tokens
+    chained = Chain((add_summary, SwapModel("claude-sonnet-4-6")))
+    out = chained(s, s.turns[0])
+    assert [t.id for t in out] == ["a#summary", "a"]
+    assert {t.model for t in out} == {"claude-sonnet-4-6"}
+    assert chained(s, s.turns[1]).id == "b"

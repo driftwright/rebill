@@ -1,7 +1,8 @@
 """Counterfactual policies: rewrite recorded requests, then price them again.
 
-A policy is a callable ``(session, turn) -> turn``. The simplest ones only change
-how a request is billed (which model served it). Later policies change the
+A policy is a callable ``(session, turn) -> turn``, or ``-> [turns]`` when it
+adds requests (a compaction adds the summary request before the turn). The
+simplest ones only change how a request is billed (which model served it). Later policies change the
 request itself (cache lifetime, compaction, tool-output caps) and need a model of
 the prompt; those build on the same interface.
 """
@@ -9,6 +10,7 @@ the prompt; those build on the same interface.
 from __future__ import annotations
 
 import fnmatch
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
 from rebill.model import Session, Turn, Usage
@@ -144,20 +146,36 @@ class Chain:
     policies: tuple
     _sessions: dict = field(default_factory=dict, repr=False)
 
-    def _rewrite(self, session: Session) -> dict[str, Turn]:
+    def _rewrite(self, session: Session) -> dict[str, list[Turn]]:
+        # origin[id] is the recorded request a (possibly added) request came from.
+        origin = {t.id: t.id for t in session.turns}
         current = session
         for policy in self.policies:
+            turns: list[Turn] = []
+            for t in current.turns:
+                for new in as_turns(policy(current, t)):
+                    origin.setdefault(new.id, origin[t.id])
+                    turns.append(new)
             current = Session(
                 id=current.id,
                 agent=current.agent,
-                turns=[policy(current, t) for t in current.turns],
+                turns=turns,
                 cwd=current.cwd,
                 sources=current.sources,
             )
-        return {t.id: t for t in current.turns}
+        out: dict[str, list[Turn]] = {}
+        for t in current.turns:
+            out.setdefault(origin[t.id], []).append(t)
+        return out
 
-    def __call__(self, session: Session, turn: Turn) -> Turn:
-        return _planned(self._sessions, session, self._rewrite).get(turn.id, turn)
+    def __call__(self, session: Session, turn: Turn) -> Turn | list[Turn]:
+        result = _planned(self._sessions, session, self._rewrite).get(turn.id, [turn])
+        return result[0] if len(result) == 1 else result
+
+
+def as_turns(result: Turn | Sequence[Turn]) -> Sequence[Turn]:
+    """A policy's result as a sequence: one request, or several when it adds some."""
+    return result if isinstance(result, (list, tuple)) else (result,)
 
 
 def _planned(cache: dict, session: Session, build) -> dict[str, Turn]:
