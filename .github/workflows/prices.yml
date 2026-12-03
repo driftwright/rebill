@@ -1,0 +1,26 @@
+name: prices
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Compare the bundled table with the providers' pages
+        run: |
+          set +e
+          python scripts/check_prices.py --save pages > report.md
+          status=$?
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          cat report.md
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pricing-pages
+          path: pages/
