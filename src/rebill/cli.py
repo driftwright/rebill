@@ -13,7 +13,7 @@ from rebill.bill import GROUPS, Comparison, Line, bill, compare
 from rebill.calibrate import check, price_table
 from rebill.importers import AGENTS, Loaded, load_any
 from rebill.model import Session
-from rebill.policies import SCOPES, CacheTTL, Chain, SwapModel
+from rebill.policies import SCOPES, CacheTTL, Chain, SwapModel, ToolOutputCap
 from rebill.pricing import PriceBook
 from rebill.timeline import KINDS, TTL_SECONDS, threads
 
@@ -182,14 +182,17 @@ def _compare_table(rows: list[Comparison], total: Comparison, group: str) -> str
 
 def cmd_whatif(args: argparse.Namespace) -> int:
     book = _book(args.prices)
-    if not args.model and not args.cache_ttl:
-        print("Give at least one of --model or --cache-ttl.", file=sys.stderr)
+    if not args.model and not args.cache_ttl and args.cap_tool_output is None:
+        print("Give at least one of --model, --cache-ttl or --cap-tool-output.", file=sys.stderr)
         return 2
     if args.model and args.model not in book:
         print(f"No price for {args.model!r}; add it with --prices FILE.", file=sys.stderr)
         return 2
     steps: list = []
     described: list[str] = []
+    if args.cap_tool_output is not None:
+        steps.append(ToolOutputCap(args.cap_tool_output))
+        described.append(f"tool results capped at {args.cap_tool_output:,} tokens")
     if args.cache_ttl:
         steps.append(CacheTTL(args.cache_ttl))
         described.append(f"a {args.cache_ttl} prompt cache")
@@ -217,6 +220,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
                 "scope": args.scope,
                 "token_scale": args.token_scale,
                 "cache_ttl": args.cache_ttl,
+                "cap_tool_output": args.cap_tool_output,
             },
             "changed_requests": changed,
             "prices_as_of": book.as_of,
@@ -245,6 +249,8 @@ def cmd_whatif(args: argparse.Namespace) -> int:
         held.append("the same cache hits")
     else:
         held.append("the same timing; only misses caused by cache expiry change")
+    if args.cap_tool_output is not None:
+        held.append("no extra requests to recover truncated output (sizes estimated)")
     print(f"Held fixed: {', '.join(held)}.")
     if total.baseline.unpriced_turns or total.scenario.unpriced_turns:
         print("* includes requests with no price, left out of that column.")
@@ -406,6 +412,12 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("--model", help="bill matching requests as this model")
     w.add_argument(
         "--cache-ttl", choices=tuple(TTL_SECONDS), help="replay with this prompt-cache lifetime"
+    )
+    w.add_argument(
+        "--cap-tool-output",
+        type=int,
+        metavar="TOKENS",
+        help="cut every tool result to this many tokens (Claude Code transcripts)",
     )
     w.add_argument("--only-model", metavar="GLOB", help="only swap requests whose model matches")
     w.add_argument("--scope", choices=SCOPES, default="all", help="main thread, subagents or all")

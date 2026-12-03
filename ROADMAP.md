@@ -30,15 +30,17 @@ CLI usable at every step. Order is the current plan, not a promise.
   each one hit, idle rebuild, model switch, other rebuild, first or uncached.
 - [x] **M10 Cache lifetime policy.** `whatif --cache-ttl 5m|30m|1h|12h`, combinable with
   `--model`.
+- [x] **M12 Tool-output cap policy.** `whatif --cap-tool-output N` on Claude Code
+  transcripts: the excess leaves the first request's new tokens and every later
+  cached prefix until compaction. Policies chain on rewritten sessions.
 
 ## Next
 
 - [ ] **M11 Prompt reconstruction.** Rebuild each request's prompt as layers (system
   and tools, conversation, tool results) from transcript content, with token
-  estimates scaled per session to match the recorded prompt sizes.
-- [ ] **M12 Tool-output cap policy.** `whatif --cap-tool-output N`: truncate tool
-  results above N tokens and carry the smaller prompt forward through later
-  requests and their cache reads.
+  estimates scaled per session to match the recorded prompt sizes. (Tool-result
+  sizes are recorded for Claude Code; Codex and OpenCode, and per-session
+  calibration of the chars/4 estimate, remain.)
 - [ ] **M13 Compaction policy.** `whatif --compact-at N`: compact when the prompt
   crosses N tokens. Charges the summary request and the rebuild after it, and
   reports how many compactions and how much context they would have cut.

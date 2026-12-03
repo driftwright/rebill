@@ -73,3 +73,17 @@ def test_chain_feeds_each_policy_the_previous_ones_output():
     assert dict(c.usage.cache_writes) == {"1h": 300}
     reverse = Chain((CacheTTL("1h"), ToolOutputCap(cap=2_000)))
     assert reverse(s, s.turns[2]).usage == c.usage
+
+
+def test_cli_cap_tool_output(fixtures, capsys):
+    import json
+
+    from rebill.cli import main
+
+    path = str(fixtures / "claude_code")
+    assert main(["whatif", path, "--cap-tool-output", "200", "--by", "total", "--json"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["changed_requests"] == 1
+    recorded, whatif = doc["total"]["recorded"], doc["total"]["whatif"]
+    # msg_02 carried a 1000-token result: 800 tokens fewer 1h cache writes on Opus 4.5.
+    assert recorded["cost"]["total"] - whatif["cost"]["total"] == pytest.approx(800 * 10 / 1e6)

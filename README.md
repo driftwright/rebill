@@ -10,9 +10,9 @@ output. You answer that from your own history instead of a guess, and every
 number traces back to a request in a transcript and a dated line in a price
 table.
 
-Status: early development. Billing, model swaps and cache-lifetime replays work
-today for Claude Code, Codex CLI and OpenCode; compaction and tool-output
-policies are next. See [ROADMAP.md](ROADMAP.md).
+Status: early development. Billing, model swaps, cache-lifetime replays and
+tool-output caps work today (Claude Code, Codex CLI and OpenCode, with tool-output
+caps on Claude Code so far); compaction policies are next. See [ROADMAP.md](ROADMAP.md).
 
 Example output in this README uses illustrative numbers.
 
@@ -106,6 +106,20 @@ a hit after a long gap becomes a write. Every write is billed at the new
 lifetime's rate (Anthropic charges 1.25x input for 5-minute writes and 2x for
 1-hour ones), so a longer cache only pays off when you actually pause between
 requests. `--cache-ttl` and `--model` can be combined.
+
+## Cap tool output
+
+```console
+$ rebill whatif --cap-tool-output 4000
+```
+
+A large tool result (a full file read, a long test log) is written to the cache
+once and then read back by every later request in the thread until the
+conversation is compacted. `--cap-tool-output N` replays the thread as if each
+result had been cut to N tokens and removes the excess from all of those
+requests. Result sizes are estimated from the transcript text, and the replay
+doesn't add the requests an agent might make to recover truncated output, so
+read the saving as an upper bound.
 
 ## How it counts
 
