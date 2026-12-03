@@ -24,6 +24,7 @@ from rebill.model import Session
 from rebill.pricing import PriceBook
 
 METRICS = ("mean", "median")
+BREAKDOWNS = ("model", "agent")
 UNITS = ("session", "request")
 RESAMPLES = 2_000
 SEED = 20261203
@@ -73,9 +74,10 @@ class Verdict:
 def price_side(sessions: Sequence[Session], book: PriceBook, unit: str = "session") -> Side:
     if unit not in UNITS:
         raise ValueError(f"unit must be one of {', '.join(UNITS)}")
-    lines, total = bill(sessions, book, group="session")
+    _, total = bill(sessions, book, group="total")
     if unit == "session":
-        costs = tuple(line.cost.total for line in lines)
+        # One bill per session object: two sessions that share an id stay two.
+        costs = tuple(bill([s], book, group="total")[1].cost.total for s in sessions)
     else:
         costs = []
         for session in sessions:
@@ -123,6 +125,45 @@ def bootstrap(
     lo = changes[int((1 - level) / 2 * (len(changes) - 1))]
     hi = changes[int((1 + level) / 2 * (len(changes) - 1))]
     return lo, hi
+
+
+@dataclass(frozen=True)
+class Share:
+    """One model's or agent's part in the change of mean cost per session (or request)."""
+
+    key: str
+    before: float
+    after: float
+
+    @property
+    def change(self) -> float:
+        return self.after - self.before
+
+
+def breakdown(
+    before: Sequence[Session],
+    after: Sequence[Session],
+    book: PriceBook,
+    by: str = "model",
+    unit: str = "session",
+) -> list[Share]:
+    """Split the change in *mean* cost per ``unit`` by model or agent, largest move first.
+
+    Each side's cost for a key is divided by that side's number of sessions (or
+    requests), so the rows add up exactly to the change in the mean. A model only
+    one side used shows up with zero on the other.
+    """
+    if by not in BREAKDOWNS:
+        raise ValueError(f"breakdown must be one of {', '.join(BREAKDOWNS)}")
+
+    def per_key(sessions: Sequence[Session]) -> dict[str, float]:
+        lines, total = bill(sessions, book, group=by)
+        count = len(sessions) if unit == "session" else total.turns
+        return {line.key: line.cost.total / count for line in lines} if count else {}
+
+    b, a = per_key(before), per_key(after)
+    rows = [Share(k, b.get(k, 0.0), a.get(k, 0.0)) for k in sorted(set(b) | set(a))]
+    return sorted(rows, key=lambda r: (-abs(r.change), r.key))
 
 
 def gate(

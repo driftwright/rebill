@@ -12,7 +12,7 @@ from datetime import date
 from rebill import __version__
 from rebill.bill import GROUPS, Comparison, Line, bill, compare
 from rebill.calibrate import check, price_table
-from rebill.gate import METRICS, UNITS, gate
+from rebill.gate import BREAKDOWNS, METRICS, UNITS, breakdown, gate
 from rebill.importers import AGENTS, Loaded, load_any
 from rebill.model import MODES, Session
 from rebill.policies import SCOPES
@@ -472,6 +472,35 @@ def _gate_lines(v, markdown: bool) -> list[str]:
     return out
 
 
+def _share_lines(rows, by: str, unit: str, markdown: bool) -> list[str]:
+    head = (by, "before", "after", "change")
+    table = [
+        (
+            r.key,
+            _money(r.before),
+            _money(r.after),
+            ("+" if r.change >= 0 else "-") + _money(abs(r.change)),
+        )
+        for r in rows
+    ]
+    title = f"Where the mean cost per {unit} moved, by {by}:"
+    if markdown:
+        out = [title, "", "| " + " | ".join(head) + " |", "| --- | ---: | ---: | ---: |"]
+        return out + ["| " + " | ".join(_md_cell(c) for c in r) + " |" for r in table]
+    widths = [max(len(r[i]) for r in [head, *table]) for i in range(len(head))]
+    out = [title]
+    for r in [head, *table]:
+        cells = [r[0].ljust(widths[0])] + [
+            c.rjust(w) for c, w in zip(r[1:], widths[1:], strict=True)
+        ]
+        out.append("  ".join(cells).rstrip())
+    return out
+
+
+def _md_cell(text: str) -> str:
+    return text.replace("|", "\\|")
+
+
 def cmd_gate(args: argparse.Namespace) -> int:
     book = _book(args.prices)
     agents = tuple(args.agent) if args.agent else AGENTS
@@ -492,6 +521,7 @@ def cmd_gate(args: argparse.Namespace) -> int:
         min_sessions=args.min_sessions,
     )
     unpriced = verdict.before.unpriced + verdict.after.unpriced
+    shares = breakdown(before, after, book, by=args.by, unit=args.per) if args.by else None
     if args.json:
         doc = {
             "metric": verdict.metric,
@@ -513,11 +543,23 @@ def cmd_gate(args: argparse.Namespace) -> int:
                 }
                 for name, sd in (("before", verdict.before), ("after", verdict.after))
             },
+            "breakdown": None
+            if shares is None
+            else {
+                "by": args.by,
+                "rows": [
+                    {"key": r.key, "before": r.before, "after": r.after, "change": r.change}
+                    for r in shares
+                ],
+            },
         }
         json.dump(doc, sys.stdout, indent=2)
         print()
     else:
         print("\n".join(_gate_lines(verdict, args.format == "markdown")))
+        if shares is not None:
+            print()
+            print("\n".join(_share_lines(shares, args.by, args.per, args.format == "markdown")))
     status, message = 0, f"PASS: within +{args.max_increase:g}%."
     if unpriced and not args.allow_unpriced:
         status = 2
@@ -778,6 +820,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="fail only when the low end of the 90%% interval passes the limit",
     )
     g.add_argument("--min-sessions", type=int, default=3, help="per side (default 3)")
+    g.add_argument(
+        "--by", choices=BREAKDOWNS, help="also show where the mean cost moved, by model or agent"
+    )
     g.add_argument("--allow-unpriced", action="store_true", help="judge even with unpriced models")
     g.add_argument("--format", choices=("text", "markdown"), default="text")
     g.add_argument("--agent", action="append", choices=AGENTS)

@@ -71,6 +71,11 @@ def test_median_and_per_request_units():
         gate(sessions(BASE), sessions(BASE), BOOK, metric="p99")
 
 
+def test_sessions_sharing_an_id_are_counted_apart():
+    side = price_side(sessions(BASE[:2]) + sessions(BASE[:2]), BOOK)
+    assert side.sessions == 4 and len(side.costs) == 4
+
+
 def test_too_few_sessions_never_fail():
     v = gate(sessions(BASE[:2]), sessions([o * 3 for o in BASE[:2]]), BOOK)
     assert v.too_few and not v.failed
@@ -115,3 +120,42 @@ def test_cli_refuses_to_judge_unpriced_models(tmp_path, capsys):
     assert main(["gate", before, unknown]) == 2
     assert "would count as free" in capsys.readouterr().out
     assert main(["gate", before, unknown, "--allow-unpriced"]) == 0
+
+
+def test_breakdown_adds_up_to_the_change_in_the_mean():
+    from rebill.gate import breakdown
+
+    before = sessions(BASE)
+    after = sessions(BASE[:3]) + sessions(BASE[3:], model="claude-opus-4-5")
+    for i, s in enumerate(after):
+        s.id = f"a{i}"
+    rows = breakdown(before, after, BOOK, by="model")
+    v = gate(before, after, BOOK)
+    moved = sum(r.change for r in rows)
+    assert moved == pytest.approx(v.after.value("mean") - v.before.value("mean"))
+    assert rows[0].key == "claude-opus-4-5" and rows[0].before == 0 and rows[0].change > 0
+    sonnet = next(r for r in rows if r.key == "claude-sonnet-4-6")
+    assert sonnet.change < 0
+    per_request = breakdown(before, after, BOOK, by="agent", unit="request")
+    assert [r.key for r in per_request] == ["sdk"]
+    with pytest.raises(ValueError):
+        breakdown(before, after, BOOK, by="day")
+
+
+def test_cli_breakdown(tmp_path, capsys):
+    before = write_set(tmp_path / "before", BASE)
+    after = write_set(tmp_path / "after", BASE, model="claude-opus-4-5")
+    assert main(["gate", before, after, "--by", "model"]) == 1
+    out = capsys.readouterr().out
+    assert "Where the mean cost per session moved, by model:" in out
+    assert out.index("claude-opus-4-5") < out.index("claude-sonnet-4-6")
+    assert main(["gate", before, after, "--by", "agent", "--format", "markdown"]) == 1
+    assert "| agent | before | after | change |" in capsys.readouterr().out
+    assert main(["gate", before, after, "--by", "model", "--json"]) == 1
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["breakdown"]["by"] == "model"
+    assert sum(r["change"] for r in doc["breakdown"]["rows"]) == pytest.approx(
+        doc["sides"]["after"]["value"] - doc["sides"]["before"]["value"]
+    )
+    assert main(["gate", before, before, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["breakdown"] is None

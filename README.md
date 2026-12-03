@@ -294,6 +294,9 @@ the increase passes `--max-increase` (in percent, default 10) and 0 otherwise.
   (default 3), or has requests on a model with no price, which would otherwise
   count as free and make a switch to an unknown model look cheaper.
   `--allow-unpriced` overrides that last check.
+- `--by model` or `--by agent` adds a table of where the mean cost per session
+  moved: each model's (or agent's) cost on each side divided by that side's
+  session count, so the rows add up to the change in the mean.
 - `--format markdown` writes a table for a job summary; `--json` for scripts.
 
 ```yaml
