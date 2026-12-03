@@ -1,0 +1,108 @@
+"""Group priced requests into a bill: per session, model, day or agent."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+
+from rebill.model import Session, Turn, Usage
+from rebill.pricing import Cost, PriceBook
+
+GROUPS = ("session", "model", "day", "agent", "total")
+
+
+@dataclass
+class Line:
+    """Totals for one group. Unpriced requests are counted, never priced as zero."""
+
+    key: str
+    turns: int = 0
+    usage: Usage = field(default_factory=Usage)
+    cost: Cost = field(default_factory=Cost)
+    unpriced_turns: int = 0
+    unpriced_models: set[str] = field(default_factory=set)
+    recorded_cost: float = 0.0
+    recorded_turns: int = 0
+    cost_of_recorded: float = 0.0
+
+    def add(self, turn: Turn, cost: Cost | None) -> None:
+        self.turns += 1
+        self.usage = self.usage + turn.usage
+        if cost is None:
+            self.unpriced_turns += 1
+            self.unpriced_models.add(turn.model)
+        else:
+            self.cost = self.cost + cost
+        if turn.recorded_cost is not None:
+            self.recorded_cost += turn.recorded_cost
+            self.recorded_turns += 1
+            if cost is not None:
+                self.cost_of_recorded += cost.total
+
+    def to_dict(self) -> dict:
+        u, c = self.usage, self.cost
+        return {
+            "key": self.key,
+            "turns": self.turns,
+            "tokens": {
+                "input": u.input,
+                "output": u.output,
+                "cache_read": u.cache_read,
+                "cache_writes": dict(u.cache_writes),
+                "reasoning": u.reasoning,
+            },
+            "cost": {
+                "input": c.input,
+                "output": c.output,
+                "cache_read": c.cache_read,
+                "cache_write": c.cache_write,
+                "total": c.total,
+            },
+            "unpriced_turns": self.unpriced_turns,
+            "unpriced_models": sorted(self.unpriced_models),
+            "recorded_cost": self.recorded_cost if self.recorded_turns else None,
+            "recorded_turns": self.recorded_turns,
+            "computed_cost_of_recorded": self.cost_of_recorded if self.recorded_turns else None,
+            "notes": list(c.notes),
+        }
+
+
+def _key_fn(group: str) -> Callable[[Session, Turn], str]:
+    if group == "session":
+        return lambda s, t: s.id
+    if group == "model":
+        return lambda s, t: t.model
+    if group == "day":
+        return lambda s, t: t.timestamp.date().isoformat() if t.timestamp else "unknown"
+    if group == "agent":
+        return lambda s, t: s.agent
+    if group == "total":
+        return lambda s, t: "total"
+    raise ValueError(f"unknown group {group!r}; expected one of {', '.join(GROUPS)}")
+
+
+def bill(
+    sessions: Iterable[Session],
+    book: PriceBook,
+    group: str = "session",
+    reprice: Callable[[Session, Turn], Turn] | None = None,
+) -> tuple[list[Line], Line]:
+    """Price every request and total it by ``group``.
+
+    ``reprice`` lets a caller rewrite each request before it is priced (for
+    example to run it on a different model); the default bills what happened.
+    """
+    key_of = _key_fn(group)
+    lines: dict[str, Line] = {}
+    total = Line("total")
+    for session in sessions:
+        for turn in session.turns:
+            turn = reprice(session, turn) if reprice else turn
+            cost = book.cost(turn.usage, turn.model, turn.timestamp)
+            key = key_of(session, turn)
+            lines.setdefault(key, Line(key)).add(turn, cost)
+            total.add(turn, cost)
+    ordered = sorted(lines.values(), key=lambda line: (-line.cost.total, line.key))
+    if group == "day":
+        ordered.sort(key=lambda line: line.key)
+    return ordered, total
