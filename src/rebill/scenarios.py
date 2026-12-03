@@ -135,13 +135,43 @@ class Built:
     compact: CompactAt | None = None
 
 
-def build(settings: Settings) -> Built:
+# Where a what-if rests on an estimate, the range runs it at both ends of it.
+SIZE_QUANTILES = {"mid": 0.5, "low": 0.25, "high": 0.75}
+SUMMARY_SCALES = {"mid": 1.0, "low": 0.5, "high": 2.0}
+
+
+def summary_bounds(settings: Settings) -> tuple[int, int]:
+    """The summary sizes a compaction range covers: half to double, below the threshold."""
+    assert settings.compact_at
+    low = max(round(settings.summary_tokens * SUMMARY_SCALES["low"]), 1)
+    high = round(settings.summary_tokens * SUMMARY_SCALES["high"])
+    return low, min(high, settings.compact_at - 1)
+
+
+def estimates(settings: Settings) -> list[str]:
+    """The estimates a what-if rests on, in words; empty when it is exact arithmetic."""
+    found = []
+    if settings.cap_tool_output is not None:
+        found.append("tool-output sizes from the 25th to the 75th percentile of each calibration")
+    if settings.compact_at:
+        low, high = summary_bounds(settings)
+        found.append(f"summaries of {low:,} to {high:,} tokens")
+    return found
+
+
+def build(settings: Settings, end: str = "mid") -> Built:
+    """The policy for ``settings``; ``end`` ("low"/"high") runs its estimates at one end."""
+    if end not in SIZE_QUANTILES:
+        raise ValueError(f"end must be one of {', '.join(SIZE_QUANTILES)}")
     steps: list = []
     built = Built(Chain(()))
     if settings.cap_tool_output is not None:
-        steps.append(ToolOutputCap(settings.cap_tool_output))
+        steps.append(ToolOutputCap(settings.cap_tool_output, size_quantile=SIZE_QUANTILES[end]))
     if settings.compact_at:
-        built.compact = CompactAt(settings.compact_at, summary_tokens=settings.summary_tokens)
+        summary = settings.summary_tokens
+        if end != "mid":
+            summary = summary_bounds(settings)[0 if end == "low" else 1]
+        built.compact = CompactAt(settings.compact_at, summary_tokens=summary)
         steps.append(built.compact)
     if settings.cache_ttl:
         steps.append(CacheTTL(settings.cache_ttl))
@@ -157,6 +187,24 @@ def build(settings: Settings) -> Built:
         steps.append(ServeAs(settings.mode, settings.geo))
     built.policy = Chain(tuple(steps))
     return built
+
+
+def cost_range(sessions, book, settings: Settings) -> tuple[float, float] | None:
+    """Lowest and highest total cost across the ends of the what-if's estimates.
+
+    ``None`` when nothing in it is estimated. The point estimate (``end="mid"``)
+    is included, so the range always contains it.
+    """
+    from rebill.bill import bill
+
+    if not estimates(settings):
+        return None
+    sessions = list(sessions)
+    totals = [
+        bill(sessions, book, group="total", reprice=build(settings, end).policy)[1].cost.total
+        for end in SIZE_QUANTILES
+    ]
+    return min(totals), max(totals)
 
 
 @dataclass(frozen=True)

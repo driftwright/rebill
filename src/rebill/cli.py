@@ -15,7 +15,17 @@ from rebill.importers import AGENTS, Loaded, load_any
 from rebill.model import MODES, Session
 from rebill.policies import SCOPES
 from rebill.pricing import PriceBook
-from rebill.scenarios import Scenario, Settings, build, expand, load_file, parse_sweep, parse_tokens
+from rebill.scenarios import (
+    Scenario,
+    Settings,
+    build,
+    cost_range,
+    estimates,
+    expand,
+    load_file,
+    parse_sweep,
+    parse_tokens,
+)
 from rebill.sizing import calibrate
 from rebill.timeline import KINDS, TTL_SECONDS, threads
 
@@ -233,6 +243,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
         return 1
     rows, total = compare(sessions, book, policy, group=args.by)
     changed = sum(t.requests for s in sessions for t in s.turns if policy(s, t) != t)
+    spread = cost_range(sessions, book, settings)
     if args.json:
         doc = {
             "group": args.by,
@@ -256,6 +267,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
                 for r in rows
             ],
             "total": {"recorded": total.baseline.to_dict(), "whatif": total.scenario.to_dict()},
+            "range": _range_doc(spread, settings),
         }
         json.dump(doc, sys.stdout, indent=2)
         print()
@@ -271,6 +283,8 @@ def cmd_whatif(args: argparse.Namespace) -> int:
         f"What-if: {' and '.join(described)}. {changed} of {total.baseline.turns} request(s)"
         " billed differently."
     )
+    if spread is not None and _money(spread[0]) != _money(spread[1]):
+        print(f"Range: {_money(spread[0])} to {_money(spread[1])}, {_range_words(settings)}.")
     held = ["the same requests in the same order"]
     if not args.cache_ttl and compact is None:
         held.append("the same cache hits")
@@ -278,6 +292,15 @@ def cmd_whatif(args: argparse.Namespace) -> int:
         held.append("the same timing; only misses caused by cache expiry change")
     if args.cap_tool_output is not None:
         held.append("no extra requests to recover truncated output (sizes estimated)")
+        raw = sum(
+            1
+            for s in sessions
+            if any(t.tool_results for t in s.turns) and not calibrate(s).calibrated
+        )
+        if raw:
+            held.append(
+                f"tool-output sizes in {raw} session(s) too short to calibrate, as estimated"
+            )
     if compact is not None:
         print(
             f"Replayed {compact.compactions} compaction(s), each adding a summary request"
@@ -293,6 +316,16 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     if total.baseline.unpriced_turns or total.scenario.unpriced_turns:
         print("* includes requests with no price, left out of that column.")
     return 0
+
+
+def _range_words(settings: Settings) -> str:
+    return "with " + " and ".join(estimates(settings))
+
+
+def _range_doc(spread: tuple[float, float] | None, settings: Settings) -> dict | None:
+    if spread is None:
+        return None
+    return {"low": spread[0], "high": spread[1], "from": estimates(settings)}
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
@@ -316,11 +349,12 @@ def cmd_compare(args: argparse.Namespace) -> int:
         print("No sessions found.", file=sys.stderr)
         return 1
     _, recorded = bill(sessions, book, group="total")
-    results: list[tuple[Scenario, Line, int]] = []
+    results: list[tuple[Scenario, Line, int, tuple[float, float] | None]] = []
     for sc in scenarios:
         built = build(sc.settings)
         _, line = bill(sessions, book, group="total", reprice=built.policy)
-        results.append((sc, line, built.compact.compactions if built.compact else 0))
+        n = built.compact.compactions if built.compact else 0
+        results.append((sc, line, n, cost_range(sessions, book, sc.settings)))
     if args.json:
         doc = {
             "prices_as_of": book.as_of,
@@ -331,8 +365,9 @@ def cmd_compare(args: argparse.Namespace) -> int:
                     "settings": {k: getattr(sc.settings, k) for k in Settings.names()},
                     "compactions": n,
                     "total": line.to_dict(),
+                    "range": _range_doc(spread, sc.settings),
                 }
-                for sc, line, n in results
+                for sc, line, n, spread in results
             ],
         }
         json.dump(doc, sys.stdout, indent=2)
@@ -342,10 +377,12 @@ def cmd_compare(args: argparse.Namespace) -> int:
     cheapest = min(results, key=lambda r: r[1].cost.total)[0].name
     table = [("scenario", "reqs", "cost", "change", "%", "")]
     table.append(("recorded", str(recorded.turns), _money(base_cost), "", "", ""))
-    for sc, line, n in results:
+    for sc, line, n, spread in results:
         change = line.cost.total - base_cost
         pct = f"{change / base_cost * 100:+.1f}%" if base_cost else "n/a"
         notes = []
+        if spread is not None and _money(spread[0]) != _money(spread[1]):
+            notes.append(f"{_money(spread[0])}-{_money(spread[1])}")
         if n:
             notes.append(f"{n} compactions")
         if sc.name == cheapest and change < 0:
@@ -368,6 +405,14 @@ def cmd_compare(args: argparse.Namespace) -> int:
         print("  ".join([*cells, row[5]]).rstrip())
         if i == 0:
             print("  ".join("-" * w for w in widths[:5]))
+    ranged = [
+        sc.settings
+        for sc, _, _, spread in results
+        if spread is not None and _money(spread[0]) != _money(spread[1])
+    ]
+    if ranged:
+        found = sorted({e for st in ranged for e in estimates(st)})
+        print(f"\nRanges rest on {'; '.join(found)}.")
     if recorded.unpriced_turns:
         print("\n* requests on models with no price are left out; add them with --prices FILE.")
     return 0

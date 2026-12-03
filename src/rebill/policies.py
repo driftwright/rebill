@@ -239,11 +239,14 @@ class ToolOutputCap:
     Sizes are estimated from the transcript text and, when the session has
     enough tool-loop steps, corrected by :func:`rebill.sizing.calibrate` against
     its real prompt growth (``calibrate=False`` uses the raw estimate).
+    ``size_quantile`` picks which quantile of the session's size ratios to use
+    (the median by default; 0.25 and 0.75 bound a range).
     """
 
     cap: int
     compaction_drop: float = 0.6
     calibrate: bool = True
+    size_quantile: float = 0.5
     _plans: dict = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
@@ -254,7 +257,7 @@ class ToolOutputCap:
         from rebill.sizing import calibrated
         from rebill.timeline import threads
 
-        sized = calibrated(session)[0] if self.calibrate else session
+        sized = calibrated(session, self.size_quantile)[0] if self.calibrate else session
         sizes = {t.id: t.tool_results for t in sized.turns}
         plan: dict[str, Turn] = {}
         for steps in threads(session).values():

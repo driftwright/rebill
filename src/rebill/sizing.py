@@ -9,13 +9,13 @@ the tool output that came back. So for each such step
     real tool tokens ~= prompt[i] - prompt[i-1] - visible output[i-1]
 
 and the median of ``real / estimated`` over a session's steps gives a per-session
-correction factor.
+correction factor. Other quantiles of the same ratios (the 25th and 75th
+percentile) bound it, for what-ifs that report a range.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from statistics import median
 
 from rebill.model import Session
 from rebill.timeline import threads
@@ -57,17 +57,29 @@ def ratios(session: Session) -> list[float]:
     return out
 
 
-def calibrate(session: Session) -> SizeCalibration:
+def quantile(values: list[float], q: float) -> float:
+    """Linear-interpolated quantile; ``q=0.5`` is the median."""
+    ordered = sorted(values)
+    pos = q * (len(ordered) - 1)
+    lo = int(pos)
+    hi = min(lo + 1, len(ordered) - 1)
+    return ordered[lo] + (ordered[hi] - ordered[lo]) * (pos - lo)
+
+
+def calibrate(session: Session, q: float = 0.5) -> SizeCalibration:
+    """The session's correction factor: the ``q`` quantile of its ratios (median by default)."""
+    if not 0 <= q <= 1:
+        raise ValueError("quantile must be between 0 and 1")
     found = ratios(session)
     if len(found) < MIN_SAMPLES:
         return SizeCalibration(1.0, len(found))
     low, high = BOUNDS
-    return SizeCalibration(min(max(median(found), low), high), len(found))
+    return SizeCalibration(min(max(quantile(found, q), low), high), len(found))
 
 
-def calibrated(session: Session) -> tuple[Session, SizeCalibration]:
+def calibrated(session: Session, q: float = 0.5) -> tuple[Session, SizeCalibration]:
     """``session`` with every tool-result size scaled by its calibration factor."""
-    cal = calibrate(session)
+    cal = calibrate(session, q)
     if not cal.calibrated or cal.factor == 1.0:
         return session, cal
     turns = [
